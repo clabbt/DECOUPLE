@@ -1,0 +1,61 @@
+{
+  "name": "decouple",
+  "productName": "DECOUPLE",
+  "version": "1.2.1",
+  "description": "DECOUPLE — 图片马赛克工具",
+  "main": "desktop/main.js",
+  "author": "DECOUPLE",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test:core": "node tests/core.test.js",
+    "test:e2e": "node tests/e2e.cjs",
+    "test:exports": "python tests/verify_exports.py",
+    "test:desktop": "node tests/desktop-smoke.cjs",
+    "build:win": "node tools/build-win.cjs"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "local.decouple.desktop",
+    "productName": "DECOUPLE",
+    "copyright": "DECOUPLE",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "index.html",
+      "assets/**/*",
+      "js/**/*",
+      "desktop/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "DECOUPLE",
+      "artifactName": "DECOUPLE-${version}-portable.${ext}"
+    },
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
+    ],
+    "portable": {
+      "artifactName": "DECOUPLE-${version}-portable.${ext}"
+    }
+  }
+}

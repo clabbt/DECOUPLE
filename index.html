@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="DECOUPLE — 图片马赛克工具。">
+<title>DECOUPLE</title>
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body id="top">
+
+<!-- ============ TOP BAR ============ -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top" aria-label="DECOUPLE">
+      <img class="brand-icon" src="assets/icon.png" alt="" width="34" height="34">
+      <span class="brand-name">DECOUPLE</span>
+      <span class="brand-tag">LOCAL / 01</span>
+    </a>
+    <div class="topbar-chips">
+      <span class="chip chip-paper"><span class="ico" data-icon="wifi-off-line"></span>仅本机运行</span>
+      <span class="chip chip-paper chip-ghost">v1.2.1</span>
+    </div>
+  </div>
+</header>
+
+<!-- ============ HERO / POSTER ============ -->
+<section class="hero hero-compact" aria-label="DECOUPLE">
+  <div class="hero-copy">
+    <div class="hdr-line">PIXEL MASK / 图片马赛克</div>
+    <h1 class="hero-title">DE<span class="shift">COUPLE</span><span class="title-mark">®</span></h1>
+    <p class="hero-sub">给图片打上适当的马赛克。</p>
+    <p class="hero-lead">适当打码后，他人与 AI 都很难从图片本身反推出被打码的内容。</p>
+  </div>
+  <div class="hero-poster" aria-hidden="true">
+    <div class="poster-frame">
+      <div class="poster-number">01</div>
+      <div class="poster-burst"></div>
+      <div class="poster-caption">MASK · SEAL · HIDE</div>
+    </div>
+  </div>
+</section>
+
+<main class="page">
+
+  <!-- ============ STEP RAIL ============ -->
+  <ol class="steps-rail" id="steps-rail" aria-label="处理流程">
+    <li class="step" data-step="import"><span class="step-no">01</span><div class="step-copy"><strong>选图</strong></div></li>
+    <li class="step" data-step="select"><span class="step-no">02</span><div class="step-copy"><strong>框选</strong></div></li>
+    <li class="step" data-step="params"><span class="step-no">03</span><div class="step-copy"><strong>打码方式</strong></div></li>
+    <li class="step" data-step="handoff"><span class="step-no">04</span><div class="step-copy"><strong>开始打码</strong></div></li>
+    <li class="step" data-step="export"><span class="step-no">05</span><div class="step-copy"><strong>保存图片</strong></div></li>
+  </ol>
+
+  <!-- ============ WORKBENCH ============ -->
+  <section class="workbench" id="workbench" aria-label="工作台">
+
+    <!-- STAGE -->
+    <div class="stage-card">
+      <div class="stage-head">
+        <div class="stage-title">
+          <span class="h2-label">WORKBENCH / 工作台</span>
+          <h2 id="stage-title">01 · 选择图片</h2>
+        </div>
+        <div class="stage-chips">
+          <span class="chip" id="file-chip">未选择图片</span>
+          <span class="chip chip-red" id="dims-chip">— × — px</span>
+        </div>
+      </div>
+
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择图片（点击或拖入）">
+        <div class="dropzone-icon ico" data-icon="upload-cloud-2-line"></div>
+        <div class="dropzone-title">点击选择图片，或把图片拖到这里</div>
+        <div class="dropzone-sub">支持 PNG / JPEG / WebP / GIF / BMP / AVIF</div>
+        <div class="dropzone-note">仅在本机处理</div>
+        <button class="btn btn-mini btn-outline dropzone-sample" id="sample-btn" type="button">使用示例图片</button>
+      </div>
+      <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" hidden>
+
+      <div class="stage-body" id="stage-body" hidden>
+        <div class="stage-toolbar">
+          <div class="tool-group" id="edit-tool-group">
+            <button class="btn btn-mini btn-outline" id="delete-region-btn" type="button">删除所选</button>
+            <button class="btn btn-mini btn-outline" id="clear-regions-btn" type="button">清空框选</button>
+          </div>
+          <div class="tool-group">
+            <span class="chip" id="stage-mode-chip">编辑中</span>
+            <button class="btn btn-mini btn-outline" id="reset-btn" type="button">重新开始</button>
+          </div>
+        </div>
+
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="preview-canvas" aria-label="图片预览与框选画布"></canvas>
+          <div class="stage-banner" id="stage-banner" hidden></div>
+        </div>
+
+        <div class="stage-hint" id="stage-hint"></div>
+
+        <div class="stage-progress">
+          <span class="progress-label">进度</span>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+          <span class="progress-text" id="progress-text">待选择</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar" aria-label="操作面板">
+
+      <!-- 01 import -->
+      <section class="panel" id="panel-import" aria-labelledby="h-import">
+        <div class="panel-head"><span class="panel-no">01</span><h3 id="h-import">图片</h3><span class="panel-ico ico" data-icon="file-search-line"></span></div>
+        <div class="panel-body">
+          <p class="panel-empty" id="import-empty">还没有选择图片。</p>
+          <dl class="kv" id="file-meta" hidden></dl>
+          <div class="panel-actions">
+            <button class="btn btn-outline btn-sm" id="change-file-btn" type="button">更换图片</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 regions -->
+      <section class="panel" id="panel-regions" aria-labelledby="h-regions">
+        <div class="panel-head"><span class="panel-no">02</span><h3 id="h-regions">选区</h3><span class="panel-ico ico" data-icon="focus-3-line"></span></div>
+        <div class="panel-body">
+          <div class="field">
+            <div class="field-head"><label for="margin-range">边缘扩展</label><output id="margin-out">2 px</output></div>
+            <input type="range" id="margin-range" min="0" max="8" step="1" value="2">
+          </div>
+          <div class="region-empty" id="region-empty">在画布上拖动框出要打码的区域。</div>
+          <ul class="region-list" id="region-list"></ul>
+          <div class="region-summary" id="region-summary"></div>
+        </div>
+      </section>
+
+      <!-- 03 params -->
+      <section class="panel" id="panel-params" aria-labelledby="h-params">
+        <div class="panel-head"><span class="panel-no">03</span><h3 id="h-params">打码方式</h3><span class="panel-ico ico" data-icon="settings-3-line"></span></div>
+        <div class="panel-body">
+          <div class="mode-cards" id="mode-cards" role="group" aria-label="打码方式">
+            <label class="mode-card" data-mode="hard">
+              <input type="radio" name="mode" value="hard" checked>
+              <span class="mode-card-body">
+                <span class="mode-card-top"><span class="mode-name">遮挡</span><span class="mode-badge">默认</span></span>
+              </span>
+            </label>
+            <label class="mode-card" data-mode="decoy">
+              <input type="radio" name="mode" value="decoy">
+              <span class="mode-card-body">
+                <span class="mode-card-top"><span class="mode-name">智能马赛克</span></span>
+              </span>
+            </label>
+            <label class="mode-card mode-card-extra" data-mode="interfere">
+              <input type="checkbox" id="interfere-toggle">
+              <span class="mode-card-body">
+                <span class="mode-card-top"><span class="mode-name">强化干扰</span><span class="mode-badge">可选</span></span>
+              </span>
+            </label>
+          </div>
+
+          <!-- hard options -->
+          <div class="opt-group" id="opt-hard">
+            <div class="field">
+              <div class="field-head"><span>填充</span></div>
+              <div class="segmented" id="hard-fill-seg" role="group" aria-label="填充方式">
+                <button type="button" class="seg-btn active" data-fill="solid">纯色</button>
+                <button type="button" class="seg-btn" data-fill="noise">噪点</button>
+              </div>
+            </div>
+            <div class="field" id="hard-color-field">
+              <div class="field-head"><label for="hard-color">颜色</label><output id="hard-color-out">#1a1a3a</output></div>
+              <div class="color-row">
+                <input type="color" id="hard-color" value="#1a1a3a" aria-label="颜色">
+                <div class="swatch-row" id="hard-swatches">
+                  <button type="button" class="swatch" data-color="#1a1a3a" style="background:#1a1a3a" title="#1a1a3a" aria-label="深蓝 #1a1a3a"></button>
+                  <button type="button" class="swatch" data-color="#f4ead3" style="background:#f4ead3" title="#f4ead3" aria-label="纸色 #f4ead3"></button>
+                  <button type="button" class="swatch" data-color="#ff3a38" style="background:#ff3a38" title="#ff3a38" aria-label="红色 #ff3a38"></button>
+                  <button type="button" class="swatch" data-color="#000000" style="background:#000000" title="#000000" aria-label="黑色 #000000"></button>
+                  <button type="button" class="swatch" data-color="#ffffff" style="background:#ffffff" title="#ffffff" aria-label="白色 #ffffff"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- decoy options -->
+          <div class="opt-group" id="opt-decoy" hidden>
+            <div class="field">
+              <div class="field-head"><label for="block-size">颗粒大小</label><output id="block-size-out">12 px</output></div>
+              <input type="range" id="block-size" min="4" max="32" step="1" value="12">
+            </div>
+            <div class="field">
+              <div class="field-head"><span>质感</span></div>
+              <div class="segmented" id="decoy-type-seg" role="group" aria-label="质感">
+                <button type="button" class="seg-btn active" data-type="blocks">色块</button>
+                <button type="button" class="seg-btn" data-type="glyphs">字符</button>
+                <button type="button" class="seg-btn" data-type="texture">纹理</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- interfere options (standalone optional overlay) -->
+          <div class="opt-group" id="opt-interfere" hidden>
+            <div class="field">
+              <div class="field-head"><label for="alpha-range">透明度</label><output id="alpha-out">8%</output></div>
+              <input type="range" id="alpha-range" min="0" max="100" step="1" value="8">
+            </div>
+            <div class="field">
+              <div class="field-head"><label for="scale-range">颗粒</label><output id="scale-out">4</output></div>
+              <input type="range" id="scale-range" min="2" max="10" step="1" value="4">
+            </div>
+            <div class="field">
+              <div class="field-head"><label for="blur-range">柔化</label><output id="blur-out">1 px</output></div>
+              <input type="range" id="blur-range" min="0" max="3" step="1" value="1">
+            </div>
+            <div class="field">
+              <div class="field-head"><span>范围</span></div>
+              <div class="segmented" id="interfere-scope-seg" role="group" aria-label="干扰范围">
+                <button type="button" class="seg-btn active" data-scope="regions">选区</button>
+                <button type="button" class="seg-btn" data-scope="full">全画面</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 handoff -->
+      <section class="panel panel-cta" id="panel-handoff" aria-labelledby="h-handoff">
+        <div class="panel-head"><span class="panel-no">04</span><h3 id="h-handoff">开始打码</h3><span class="panel-ico ico" data-icon="link-unlink"></span></div>
+        <div class="panel-body">
+          <button class="btn btn-block" id="process-btn" type="button" disabled>开始打码</button>
+          <div class="handoff-state" id="handoff-state">选图并框出要打码的区域。</div>
+        </div>
+      </section>
+
+      <!-- 05 export -->
+      <section class="panel panel-export" id="panel-export" aria-labelledby="h-export">
+        <div class="panel-head"><span class="panel-no">05</span><h3 id="h-export">保存图片</h3><span class="panel-ico ico" data-icon="save-3-line"></span></div>
+        <div class="panel-body">
+          <div class="field">
+            <div class="field-head"><label for="format-select">格式</label></div>
+            <select id="format-select" class="select">
+              <option value="png">PNG（无损）</option>
+              <option value="jpeg">JPEG</option>
+              <option value="webp">WebP</option>
+            </select>
+          </div>
+          <div class="field" id="quality-field" hidden>
+            <div class="field-head"><label for="quality-range">压缩质量</label><output id="quality-out">92</output></div>
+            <input type="range" id="quality-range" min="60" max="100" step="1" value="92">
+          </div>
+          <button class="btn btn-block btn-red" id="export-btn" type="button" disabled>先开始打码</button>
+          <div class="export-result" id="export-result" hidden></div>
+        </div>
+      </section>
+
+    </aside>
+  </section>
+</main>
+
+<!-- ============ FOOTER ============ -->
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-brand">DECOUPLE<span>®</span></div>
+    <div class="footer-copy">
+      <p>本地运行 · 无需联网</p>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="a11y-status" id="a11y-status" role="status" aria-live="polite"></div>
+
+<script src="assets/icons.js"></script>
+<script src="js/core/rng.js"></script>
+<script src="js/core/geometry.js"></script>
+<script src="js/core/sampler.js"></script>
+<script src="js/core/decoy.js"></script>
+<script src="js/core/filters.js"></script>
+<script src="js/core/pipeline.js"></script>
+<script src="js/core/metadata.js"></script>
+<script src="assets/sample-doc.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
