@@ -1,7 +1,7 @@
 {
   "name": "decouple",
   "productName": "DECOUPLE",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "DECOUPLE — 图片马赛克工具",
   "main": "desktop/main.js",
   "author": "DECOUPLE",
@@ -42,11 +42,17 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico",
       "executableName": "DECOUPLE",
-      "artifactName": "DECOUPLE-${version}-portable.${ext}"
+      "artifactName": "DECOUPLE-${version}-win-${arch}.${ext}"
     },
     "extraResources": [
       {

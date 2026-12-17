@@ -844,13 +844,35 @@
     }
   }
 
+  var sampleLoadPromise = null;
+
+  function ensureSampleLoaded() {
+    if (window.DECOUPLE_SAMPLE && typeof window.DECOUPLE_SAMPLE.base64 === 'string') return Promise.resolve();
+    if (sampleLoadPromise) return sampleLoadPromise;
+    sampleLoadPromise = new Promise(function (resolve, reject) {
+      var script = document.createElement('script');
+      script.src = 'assets/sample-doc.js';
+      script.async = true;
+      script.onload = function () {
+        if (window.DECOUPLE_SAMPLE && typeof window.DECOUPLE_SAMPLE.base64 === 'string') resolve();
+        else reject(new Error('sample asset incomplete'));
+      };
+      script.onerror = function () { reject(new Error('sample script failed')); };
+      document.head.appendChild(script);
+    });
+    sampleLoadPromise.catch(function () { sampleLoadPromise = null; });
+    return sampleLoadPromise;
+  }
+
   async function loadSampleImage() {
-    var sample = window.DECOUPLE_SAMPLE;
-    if (!sample || typeof sample.base64 !== 'string') {
-      toast('示例图片不可用', true);
-      return;
-    }
+    if (els.sampleBtn) els.sampleBtn.disabled = true;
     try {
+      await ensureSampleLoaded();
+      var sample = window.DECOUPLE_SAMPLE;
+      if (!sample || typeof sample.base64 !== 'string') {
+        toast('示例图片不可用', true);
+        return;
+      }
       var bin = atob(sample.base64);
       var bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -861,10 +883,11 @@
         file = new Blob([bytes], { type: sample.mime || 'image/png' });
         try { Object.defineProperty(file, 'name', { value: sample.filename || 'doc.png' }); } catch (e2) { /* ignore */ }
       }
-      if (els.sampleBtn) els.sampleBtn.disabled = true;
-      try { await handleFile(file); } finally { if (els.sampleBtn) els.sampleBtn.disabled = false; }
+      await handleFile(file);
     } catch (err) {
       toast('示例图片加载失败', true);
+    } finally {
+      if (els.sampleBtn) els.sampleBtn.disabled = false;
     }
   }
 
@@ -1435,22 +1458,9 @@
       'stage-title', 'edit-tool-group'
     ];
     ids.forEach(function (id) { els[toCamel(id)] = $(id); });
-    els.fileInput = $('file-input');
-    els.canvas = $('preview-canvas');
+    els.canvas = els.previewCanvas;
     els.steps = Array.prototype.slice.call(document.querySelectorAll('#steps-rail .step'));
     els.workbench = $('workbench');
-    els.regionList = $('region-list');
-    els.marginRange = $('margin-range');
-    els.blockSize = $('block-size');
-    els.alphaRange = $('alpha-range');
-    els.scaleRange = $('scale-range');
-    els.blurRange = $('blur-range');
-    els.qualityRange = $('quality-range');
-    els.formatSelect = $('format-select');
-    els.hardFillSeg = $('hard-fill-seg');
-    els.decoyTypeSeg = $('decoy-type-seg');
-    els.hardColor = $('hard-color');
-    els.hardSwatches = $('hard-swatches');
     els.paramsPanel = $('panel-params');
     els.regionsPanel = $('panel-regions');
 

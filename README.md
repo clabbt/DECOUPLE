@@ -2,7 +2,7 @@
 
 > 给图片打上适当的马赛克，让他人与 AI 都很难从图片本身反推出被打码的内容。
 
-DECOUPLE 是一个 **Windows 便携版图片马赛克软件**：单文件、免安装、全程本地处理、不联网、不上传、无遥测，不改写原文件。
+DECOUPLE 是一个 **Windows 便携版图片马赛克软件**：免安装、全程本地处理、不联网、不上传、无遥测，不改写原文件。提供单文件便携版与解压即用的 zip 版。
 
 ![DECOUPLE 界面](docs/screenshot.png)
 
@@ -13,6 +13,7 @@ DECOUPLE 是一个 **Windows 便携版图片马赛克软件**：单文件、免�
 - **内置示例图片**：首页点击「使用示例图片」即可载入测试文档图（`doc.png`）试用全部流程。
 - **导出清洗**：保存前整体重编码并清除 EXIF / GPS / 缩略图等附加数据，校验通过才写盘。
 - **极简界面**：只保留完成打码所需的最少选项。
+- **快速启动**：内置示例脚本按需加载；单文件便携版首次自解压后复用缓存，zip 版解压一次即可直接启动。
 - 支持导入 PNG / JPEG / WebP / GIF / BMP / AVIF（动图取首帧），导出 PNG / JPEG / WebP。
 
 | 强化干扰界面 | 全画面干扰效果 |
@@ -21,12 +22,17 @@ DECOUPLE 是一个 **Windows 便携版图片马赛克软件**：单文件、免�
 
 ## 下载与运行
 
-从本仓库的 **Releases** 下载最新便携版 `DECOUPLE-1.2.2-portable.exe`（Windows x64，约 104 MB），双击即可运行，无需安装、无需管理员权限。
+从本仓库的 **Releases** 下载最新便携版（Windows x64，免安装、无需管理员权限）：
+
+- `DECOUPLE-1.2.3-portable.exe`（约 104 MB）：单文件便携版，双击运行。首次启动会自解压到系统临时目录（约 7–8 秒），之后直接复用缓存，二次启动约 0.4 秒。
+- `DECOUPLE-1.2.3-win-x64.zip`（约 146 MB）：zip 解压版，解压后直接运行 `DECOUPLE.exe`，无需每次自解压，实测启动约 0.3 秒。
+
+使用说明：
 
 - 保存图片时会先弹出系统「另存为」窗口（窗口会自动置前），自行选择保存目录与文件名；保存完成后界面会显示实际保存位置。在浏览器中打开且浏览器支持时，同样会弹出保存位置选择窗口。
 - 未做代码签名，Windows 可能弹出 SmartScreen 提示，选择「更多信息 → 仍要运行」。
-- 每次启动会解压到系统临时目录运行；不需要时直接删除 exe 即可，不写注册表、不安装服务。
-- 便携版 exe 超过 GitHub 单文件 100 MB 限制，因此不放入 Git 仓库，而是作为 Release 附件发布。
+- 单文件便携版的缓存位于 `%TEMP%\DECOUPLE-<版本>-<内容哈希>`；不需要时可直接删除 exe 与对应缓存目录。不写注册表、不安装服务。
+- 单文件便携版与 zip 均超过 GitHub 单文件 100 MB 限制，因此不放入 Git 仓库，而是作为 Release 附件发布。
 
 ## 使用
 
@@ -68,7 +74,7 @@ node node_modules/electron/install.js   # 若 Electron 二进制未随依赖下�
 pnpm run build:win
 ```
 
-构建产物输出到 `dist/`（`DECOUPLE-1.2.2-portable.exe` 与 `dist/win-unpacked/`）。`tools/build-win.cjs` 会先输出到系统临时目录再复制到 `dist/`。开发态运行：
+构建产物输出到 `dist/`（`DECOUPLE-1.2.3-portable.exe`、`DECOUPLE-1.2.3-win-x64.zip` 与 `dist/win-unpacked/`）。`tools/build-win.cjs` 会先输出到系统临时目录再复制到 `dist/`；构建期间会把便携版 NSIS 模板临时改为可复用解压缓存，结束后恢复。开发态运行：
 
 ```bash
 pnpm start
@@ -90,10 +96,10 @@ E2E_CDP_PORT=9333 node tests/e2e.cjs
 python tests/verify_exports.py
 
 # 便携版真机冒烟（真实 exe + CDP）
-DECOUPLE_EXE="path/to/DECOUPLE-1.2.2-portable.exe" node tests/desktop-smoke.cjs
+DECOUPLE_EXE="path/to/DECOUPLE-1.2.3-portable.exe" node tests/desktop-smoke.cjs
 ```
 
-1.2.2 版本验证结果：核心单元测试 17/17 通过；浏览器 E2E PASS（17 张截图、16 个文件）；导出复核 45/45 通过；便携版真机冒烟 PASS（导出 PNG/JPEG 元数据均 CLEAN，框内读取 0、违规 0）。
+1.2.3 版本验证结果：核心单元测试 17/17 通过；浏览器 E2E PASS（17 张截图、16 个文件）；导出复核 45/45 通过；单文件便携版真机冒烟 PASS（导出 PNG 54520 B / JPEG 44732 B，框内读取 0、违规 0）。启动实测：单文件便携版首次 7.6 秒、缓存后 0.41 秒；zip 解压版 0.28–0.30 秒（1.2.2 单文件版每次启动约 6.5–7.7 秒）。
 
 ## 项目结构
 

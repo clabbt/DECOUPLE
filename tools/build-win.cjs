@@ -10,6 +10,7 @@
  * - Sets npmmirror defaults for the Electron / builder binary mirrors when unset.
  */
 const { spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -64,21 +65,98 @@ const pathValue = pathPrefix + path.delimiter + (env.PATH || env.Path || '');
 env.PATH = pathValue;
 env.Path = pathValue;
 
-fs.rmSync(outDir, { recursive: true, force: true });
-console.log('[build-win] electron-builder output -> ' + outDir);
-const res = spawnSync(process.execPath, [
-  cli, '--win', 'portable', '--x64', '--publish', 'never',
-  '--config.directories.output=' + outDir
-], { cwd: ROOT, env, stdio: 'inherit' });
-if (res.status !== 0) {
-  console.error('[build-win] electron-builder failed with exit code ' + res.status);
-  process.exit(res.status || 1);
+function fileDigest(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
-const artifactName = 'DECOUPLE-' + pkg.version + '-portable.exe';
-if (!fs.existsSync(path.join(outDir, artifactName))) {
-  console.error('[build-win] expected portable artifact missing: ' + path.join(outDir, artifactName));
-  process.exit(1);
+function updateTreeDigest(hash, relativePath) {
+  const abs = path.join(ROOT, relativePath);
+  if (!fs.existsSync(abs)) return;
+  const stat = fs.statSync(abs);
+  if (stat.isDirectory()) {
+    for (const name of fs.readdirSync(abs).sort()) updateTreeDigest(hash, path.join(relativePath, name));
+    return;
+  }
+  hash.update(relativePath.replace(/\\/g, '/'));
+  hash.update('\0');
+  hash.update(fs.readFileSync(abs));
+  hash.update('\0');
+}
+
+function cacheDirectoryName() {
+  const hash = crypto.createHash('sha256');
+  for (const rel of ['index.html', 'package.json', 'desktop', 'assets', 'js', 'build/icon.ico']) {
+    updateTreeDigest(hash, rel);
+  }
+  return 'DECOUPLE-' + pkg.version + '-' + hash.digest('hex').slice(0, 8);
+}
+
+const cacheName = cacheDirectoryName();
+console.log('[build-win] portable temp cache: %TEMP%\\' + cacheName);
+
+const templatePath = path.join(ROOT, 'node_modules', 'app-builder-lib', 'templates', 'nsis', 'portable.nsi');
+let originalTemplate = null;
+let res;
+try {
+  originalTemplate = fs.readFileSync(templatePath, 'utf8');
+  if (originalTemplate.includes('DECOUPLE_PERSISTENT_CACHE')) {
+    // A previous build may have been interrupted after patching; keep the cached-portable template.
+    originalTemplate = null;
+  } else {
+    let patched = originalTemplate.replace(
+      /  RMDir \/r \$INSTDIR\r?\n  SetOutPath \$INSTDIR\r?\n/,
+      '  ; DECOUPLE_PERSISTENT_CACHE: reuse a completed extraction across launches.\r\n' +
+      '  IfFileExists "$INSTDIR\\decouple-cache.ok" 0 decouple_extract\r\n' +
+      '  IfFileExists "$INSTDIR\\${APP_EXECUTABLE_FILENAME}\" 0 decouple_extract\r\n' +
+      '  Goto decouple_launch\r\n' +
+      '\r\n' +
+      '  decouple_extract:\r\n' +
+      '  RMDir /r $INSTDIR\r\n' +
+      '  SetOutPath $INSTDIR\r\n'
+    );
+    const markerAnchor = "  System::Call 'Kernel32::SetEnvironmentVariable(t, t)i (\"PORTABLE_EXECUTABLE_DIR\", \"$EXEDIR\").r0'";
+    if (!patched.includes(markerAnchor)) throw new Error('portable.nsi launch anchor not found');
+    patched = patched.replace(
+      markerAnchor,
+      '  ; DECOUPLE_PERSISTENT_CACHE: write the completion marker after a successful extraction.\r\n' +
+      '  FileOpen $9 "$INSTDIR\\decouple-cache.ok" w\r\n' +
+      '  FileWrite $9 "ok"\r\n' +
+      '  FileClose $9\r\n' +
+      '\r\n' +
+      '  decouple_launch:\r\n' +
+      markerAnchor
+    );
+    if (!/[ \t]*RMDir \/r \$INSTDIR\r?\nSectionEnd/.test(patched)) throw new Error('portable.nsi cleanup block not found');
+    patched = patched.replace(
+      /[ \t]*RMDir \/r \$INSTDIR\r?\nSectionEnd/,
+      '  ; DECOUPLE_PERSISTENT_CACHE: keep the extracted app for faster next launch.\r\nSectionEnd'
+    );
+    fs.writeFileSync(templatePath, patched, 'utf8');
+  }
+  fs.rmSync(outDir, { recursive: true, force: true });
+  console.log('[build-win] electron-builder output -> ' + outDir);
+  res = spawnSync(process.execPath, [
+    cli, '--win', '--x64', '--publish', 'never',
+    '--config.directories.output=' + outDir,
+    '--config.portable.unpackDirName=' + cacheName
+  ], { cwd: ROOT, env, stdio: 'inherit' });
+} finally {
+  if (originalTemplate !== null) fs.writeFileSync(templatePath, originalTemplate, 'utf8');
+}
+if (!res || res.status !== 0) {
+  console.error('[build-win] electron-builder failed with exit code ' + (res ? res.status : 'unknown'));
+  process.exit((res && res.status) || 1);
+}
+
+const artifactNames = [
+  'DECOUPLE-' + pkg.version + '-portable.exe',
+  'DECOUPLE-' + pkg.version + '-win-x64.zip'
+];
+for (const artifactName of artifactNames) {
+  if (!fs.existsSync(path.join(outDir, artifactName))) {
+    console.error('[build-win] expected artifact missing: ' + path.join(outDir, artifactName));
+    process.exit(1);
+  }
 }
 const distDir = path.join(ROOT, 'dist');
 try {
@@ -97,10 +175,13 @@ try {
 }
 fs.mkdirSync(distDir, { recursive: true });
 fs.cpSync(outDir, distDir, { recursive: true, force: true });
-if (!fs.existsSync(path.join(distDir, artifactName))) {
-  console.error('[build-win] copy verification failed: ' + path.join(distDir, artifactName));
-  process.exit(1);
+for (const artifactName of artifactNames) {
+  const copied = path.join(distDir, artifactName);
+  if (!fs.existsSync(copied)) {
+    console.error('[build-win] copy verification failed: ' + copied);
+    process.exit(1);
+  }
+  console.log('[build-win] artifact: ' + copied + ' (' + fs.statSync(copied).size + ' bytes, sha256 ' + fileDigest(copied) + ')');
 }
 console.log('[build-win] copied artifacts to ' + distDir);
-console.log('[build-win] portable: ' + path.join(distDir, artifactName));
 if (process.env.DECOUPLE_BUILD_NOTE !== '0') console.log('[build-win] Note: if the workspace has a restrictive integrity label and the portable exe will not start, copy it to a normal folder (e.g. Desktop) before running.');

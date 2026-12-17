@@ -258,8 +258,11 @@ async function main() {
 
     /* ---------- bundled sample image ---------- */
     const sampleCtl = await evalJS('(() => { const b = document.getElementById("sample-btn"); return { exists: !!b, data: !!(window.DECOUPLE_SAMPLE && window.DECOUPLE_SAMPLE.base64), size: window.DECOUPLE_SAMPLE && window.DECOUPLE_SAMPLE.size }; })()');
-    assert(sampleCtl.exists && sampleCtl.data && sampleCtl.size === 43557, 'bundled sample image missing: ' + JSON.stringify(sampleCtl));
+    assert(sampleCtl.exists && sampleCtl.data === false, 'sample asset should be lazily loaded: ' + JSON.stringify(sampleCtl));
     await click('#sample-btn');
+    await waitEval('window.DECOUPLE_SAMPLE && window.DECOUPLE_SAMPLE.size === 43557', 'sample asset loaded', 15000);
+    const sampleLoaded = await evalJS('(() => ({ data: !!(window.DECOUPLE_SAMPLE && window.DECOUPLE_SAMPLE.base64), size: window.DECOUPLE_SAMPLE && window.DECOUPLE_SAMPLE.size }))()');
+    assert(sampleLoaded.data && sampleLoaded.size === 43557, 'bundled sample image missing after load: ' + JSON.stringify(sampleLoaded));
     await waitEval('window.__DECOUPLE__.getSnapshot().phase === "editing"', 'sample image editing', 15000);
     const sampleSnap = await getSnapshot();
     assert(sampleSnap.width === 720 && sampleSnap.height === 440, 'sample image size mismatch: ' + JSON.stringify(sampleSnap));
@@ -267,7 +270,7 @@ async function main() {
     assert(sampleChip.includes('doc.png'), 'sample file chip wrong: ' + sampleChip);
     await click('#reset-btn');
     await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle after sample reset', 10000);
-    results.sample = { width: sampleSnap.width, height: sampleSnap.height, size: sampleCtl.size };
+    results.sample = { width: sampleSnap.width, height: sampleSnap.height, size: sampleLoaded.size };
 
     /* ---------- import / edit / handoff ---------- */
     let snap = await importFile(docPng);

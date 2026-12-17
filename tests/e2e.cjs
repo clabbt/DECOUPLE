@@ -327,10 +327,12 @@ async function main() {
 
     /* ---------------- Case A2: bundled sample image ---------------- */
     console.log('CASE A2: bundled sample image');
-    const sampleCtl = await evalJS('(() => { const b = document.getElementById("sample-btn"); return { exists: !!b, text: b ? b.textContent.trim() : "", data: !!(window.DECOUPLE_SAMPLE && window.DECOUPLE_SAMPLE.base64), size: window.DECOUPLE_SAMPLE && window.DECOUPLE_SAMPLE.size }; })()');
-    assert(sampleCtl.exists && sampleCtl.text.includes('示例') && sampleCtl.data && sampleCtl.size === 43557, 'sample button/asset missing: ' + JSON.stringify(sampleCtl));
+    const sampleCtl = await evalJS('(() => { const b = document.getElementById("sample-btn"); return { exists: !!b, text: b ? b.textContent.trim() : "", preloaded: !!window.DECOUPLE_SAMPLE }; })()');
+    assert(sampleCtl.exists && sampleCtl.text.includes('示例') && !sampleCtl.preloaded, 'sample button should exist and sample data should load lazily: ' + JSON.stringify(sampleCtl));
     await click('#sample-btn');
     await waitEval('window.__DECOUPLE__.getSnapshot().phase === "editing"', 'sample image editing', 12000);
+    const sampleAsset = await evalJS('window.DECOUPLE_SAMPLE && { data: !!window.DECOUPLE_SAMPLE.base64, size: window.DECOUPLE_SAMPLE.size }');
+    assert(sampleAsset && sampleAsset.data && sampleAsset.size === 43557, 'lazy sample asset incomplete: ' + JSON.stringify(sampleAsset));
     const sampleSnap = await getSnapshot();
     assert(sampleSnap.width === 720 && sampleSnap.height === 440, 'sample image size mismatch: ' + JSON.stringify(sampleSnap));
     const sampleChip = await evalJS('document.getElementById("file-chip").textContent');
