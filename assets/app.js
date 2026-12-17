@@ -204,14 +204,31 @@
     for (var i = 0; i < controls.length; i++) controls[i].disabled = !enabled;
   }
 
+  function isStandaloneInterference() {
+    return !!state.interference && !!state.interferenceFull && state.regions.length === 0;
+  }
+
   function modeChipText() {
+    if (isStandaloneInterference()) return '强化干扰 · 全画面';
     return MODE_LABEL[state.mode] + (state.interference ? ' + 强化干扰' : '');
   }
 
+  function isProcessAllowed() {
+    if (state.phase !== 'editing') return false;
+    if (state.regions.length) return true;
+    return !!state.interference && !!state.interferenceFull;
+  }
+
   function updateModeUI() {
-    els.optHard.hidden = state.mode !== 'hard';
-    els.optDecoy.hidden = state.mode !== 'decoy';
+    var standaloneInterference = isStandaloneInterference();
+    els.optHard.hidden = standaloneInterference || state.mode !== 'hard';
+    els.optDecoy.hidden = standaloneInterference || state.mode !== 'decoy';
     els.optInterfere.hidden = !state.interference;
+    var modeCards = document.getElementById('mode-cards');
+    if (modeCards) {
+      var baseCards = modeCards.querySelectorAll('.mode-card[data-mode="hard"], .mode-card[data-mode="decoy"]');
+      for (var i = 0; i < baseCards.length; i++) baseCards[i].classList.toggle('is-muted', standaloneInterference);
+    }
     if (state.phase === 'editing') els.stageModeChip.textContent = modeChipText();
   }
 
@@ -235,10 +252,17 @@
     st.classList.remove('is-locked');
     els.processBtn.classList.remove('is-confirm');
     if (p === 'editing') {
-      if (!state.regions.length) {
+      var standalone = isStandaloneInterference();
+      els.stageTitle.textContent = standalone ? '02 · 全画面强化干扰' : '02 · 框选打码区域';
+      els.stageHint.textContent = standalone
+        ? '全画面强化干扰：无需框选，直接开始打码。'
+        : '按住拖动框出要打码的区域；可移动、缩放或删除。';
+      if (!isProcessAllowed()) {
         els.processBtn.disabled = true;
         els.processBtn.textContent = '开始打码';
-        st.textContent = '先框选至少一个区域。';
+        st.textContent = (state.interference && !state.interferenceFull)
+          ? '请框选区域，或将范围改为全画面。'
+          : '先框选至少一个区域。';
       } else if (state.confirmPending) {
         els.processBtn.disabled = false;
         els.processBtn.textContent = '再次点击 · 确认打码';
@@ -247,7 +271,9 @@
       } else {
         els.processBtn.disabled = false;
         els.processBtn.textContent = '开始打码';
-        st.textContent = state.regions.length + ' 个区域 · ' + modeChipText();
+        st.textContent = state.regions.length
+          ? state.regions.length + ' 个区域 · ' + modeChipText()
+          : '全画面强化干扰 · 无需框选';
       }
     } else if (p === 'processing') {
       els.processBtn.disabled = true;
@@ -282,7 +308,7 @@
     els.editToolGroup.hidden = !editing;
     els.stageTitle.textContent =
       p === 'idle' ? '01 · 选择图片' :
-      p === 'editing' ? '02 · 框选打码区域' :
+      p === 'editing' ? (isStandaloneInterference() ? '02 · 全画面强化干扰' : '02 · 框选打码区域') :
       p === 'processing' ? '03 · 正在打码' :
       p === 'locked' ? '04 · 预览' :
       p === 'exported' ? '05 · 已保存' :
@@ -313,7 +339,9 @@
     } else if (p === 'editing') {
       setBanner('', false);
       els.stageModeChip.textContent = modeChipText();
-      els.stageHint.textContent = '按住拖动框出要打码的区域；可移动、缩放或删除。';
+      els.stageHint.textContent = isStandaloneInterference()
+        ? '全画面强化干扰：无需框选，直接开始打码。'
+        : '按住拖动框出要打码的区域；可移动、缩放或删除。';
       setProgress(30, '框选中');
     } else if (p === 'processing') {
       setBanner('正在打码…', false);
@@ -385,10 +413,8 @@
 
   function refreshRegionUI() {
     renderRegionList();
+    updateModeUI();
     updateHandoffUI();
-    if (state.phase === 'editing') {
-      els.processBtn.disabled = state.regions.length === 0;
-    }
   }
 
   function selectRegion(i) {
@@ -911,7 +937,10 @@
 
   async function processHandoff() {
     if (state.phase !== 'editing') return;
-    if (!state.regions.length) { toast('请先框选至少一个区域', true); return; }
+    if (!isProcessAllowed()) {
+      toast(state.interference && !state.interferenceFull ? '请框选区域，或将范围改为全画面' : '请先框选至少一个区域', true);
+      return;
+    }
     if (!state.confirmPending) {
       state.confirmPending = true;
       updateHandoffUI();
@@ -959,7 +988,8 @@
     await nextTick(30);
 
     var result;
-    var modeLog = state.mode + (state.interference ? '+interference' : '');
+    var modeLog = state.mode + (state.interference ? '+interference' + (state.interferenceFull ? '-full' : '') : '');
+    if (!regions.length && state.interference) modeLog = 'interference-full';
     try {
       var params = buildPipelineParams();
       var seeds = {
@@ -989,7 +1019,7 @@
     state.phase = 'locked';
     applyPhaseUI();
 
-    logEvent('打码完成 · ' + modeLog + ' · v' + PARAMS_VERSION + ' · ' + regions.length + ' 区域', regions);
+    logEvent('打码完成 · ' + modeLog + ' · v' + PARAMS_VERSION + ' · ' + (regions.length ? regions.length + ' 区域' : '全画面 · 0 区域'), regions);
     toast('打码完成');
     announce('打码完成，可以保存图片。');
   }
@@ -1286,6 +1316,7 @@
 
     els.interfereToggle.addEventListener('change', function () {
       state.interference = !!this.checked;
+      if (state.interference && !state.regions.length) state.interferenceFull = true;
       resetConfirm();
       syncParamLabels();
       updateModeUI();
@@ -1297,6 +1328,8 @@
       state.interferenceFull = btn.getAttribute('data-scope') === 'full';
       syncParamLabels();
       resetConfirm();
+      updateModeUI();
+      updateHandoffUI();
     });
 
     /* hard options */

@@ -9,6 +9,8 @@ checks them against the original fixtures and the recorded region rectangles:
   * interfere  : standalone interference (region scope): outside identical, inside replaced
   * interfere-full: standalone interference (full-frame scope, decoy base): whole-frame
                   pixels affected, inside replaced, EXIF stripped
+  * interfere-standalone: interference alone with zero regions (full-frame): whole frame
+                  lightly perturbed through the outside-only path, no region reads
   * decoy glyphs: outside near-identical (JPEG decode tolerance), inside heavily
                   different from the original, non-constant decoy, EXIF stripped
 
@@ -169,6 +171,28 @@ def main():
     check("interfere-full inside non-trivial", float(luma_full.std()) > 2.0,
           "inside luma std=%.2f unique_rgb=%d" % (luma_full.std(), len(np.unique(inter_full[inter_full_mask].reshape(-1, 3), axis=0))))
     expect_clean_metadata("interfere-full PNG", inter_full_png)
+
+    # ---------- Case F: interference standalone full-frame, zero regions ----------
+    solo_png = load_art("interfere-standalone-doc-decoupled-png.png")
+    solo = rgb(solo_png)
+    check("interfere-standalone PNG dimensions", solo.shape == doc.shape, "out=%s" % (solo.shape,))
+    diff_solo = np.abs(solo - doc).sum(axis=2)
+    changed_solo = int((diff_solo > 0).sum())
+    total_solo = int(doc.shape[0] * doc.shape[1])
+    check("interfere-standalone whole frame affected", changed_solo > total_solo // 3,
+          "changed pixels=%d/%d (%.1f%%)" % (changed_solo, total_solo, 100.0 * changed_solo / total_solo))
+    solo_mae = float(np.abs(solo.astype(np.float64) - doc.astype(np.float64)).mean())
+    check("interfere-standalone content preserved under light overlay", 0.5 < solo_mae < 40.0,
+          "whole-frame MAE vs original=%.2f" % solo_mae)
+    solo_reg = solo.reshape(-1, 3).astype(np.float64)
+    solo_luma = 0.299 * solo_reg[:, 0] + 0.587 * solo_reg[:, 1] + 0.114 * solo_reg[:, 2]
+    check("interfere-standalone output non-trivial", float(solo_luma.std()) > 5.0,
+          "luma std=%.2f unique_rgb=%d" % (solo_luma.std(), len(np.unique(solo.reshape(-1, 3), axis=0))))
+    solo_audit = RESULT["cases"]["interfereStandalone"]["audit"]
+    check("interfere-standalone zero region reads and whole-frame copy",
+          solo_audit["regionPixelsRead"] == 0 and solo_audit["violations"] == [] and solo_audit["outsidePixelsCopied"] == total_solo,
+          "audit=%s" % json.dumps(solo_audit, ensure_ascii=False))
+    expect_clean_metadata("interfere-standalone PNG", solo_png)
 
     # ---------- summary ----------
     print("\nSUMMARY: %d passed, %d failed" % (len(PASSES), len(FAILS)))

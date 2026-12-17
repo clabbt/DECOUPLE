@@ -771,6 +771,8 @@ input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 0; }
   transform: translate(-2px, -2px);
 }
 .mode-card input:focus-visible + .mode-card-body { outline: 3px solid var(--red); outline-offset: 2px; }
+.mode-card.is-muted { pointer-events: none; cursor: default; }
+.mode-card.is-muted .mode-card-body { opacity: 0.38; }
 .mode-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mode-name { font-size: 13px; font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; }
 .mode-badge {

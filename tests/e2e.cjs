@@ -601,6 +601,63 @@ async function main() {
     results.files.interfereFullExport = path.relative(ROOT, interFullPng.file);
     results.files.interfereFullOriginal = path.relative(ROOT, docPng);
 
+    /* ---------------- Case F: interference-only, full-frame, zero regions ---------------- */
+    console.log('CASE F: standalone interference without any region (full-frame, doc.png)');
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle after reset 4');
+    await importFile(docPng, 'doc.png');
+    snap = await getSnapshot();
+    assert(snap.regions.length === 0 && snap.interference.enabled === false, 'fresh import should have no regions and no interference: ' + JSON.stringify(snap));
+    const disabledBefore = await evalJS('document.getElementById("process-btn").disabled');
+    assert(disabledBefore === true, 'without regions or interference process must stay disabled');
+    await click('#interfere-toggle');
+    await sleep(150);
+    snap = await getSnapshot();
+    assert(snap.interference.enabled === true && snap.interference.fullFrame === true, 'enabling interference with no region should auto-select full-frame: ' + JSON.stringify(snap.interference));
+    assert(snap.regions.length === 0, 'no region should be auto-created');
+    const uiF = await evalJS('(() => ({ scope: document.querySelector("#interfere-scope-seg .seg-btn.active").getAttribute("data-scope"), disabled: document.getElementById("process-btn").disabled, state: document.getElementById("handoff-state").textContent, hint: document.getElementById("stage-hint").textContent, chip: document.getElementById("stage-mode-chip").textContent, title: document.getElementById("stage-title").textContent, mutedBaseCards: document.querySelectorAll("#mode-cards .mode-card.is-muted").length, hardHidden: document.getElementById("opt-hard").hidden, interfereHidden: document.getElementById("opt-interfere").hidden, regionsEmpty: !document.getElementById("region-empty").hidden }))()');
+    assert(uiF.scope === 'full', 'scope button should be full: ' + uiF.scope);
+    assert(uiF.disabled === false, 'full-frame interference must enable process without regions');
+    assert(uiF.state.includes('全画面') && uiF.hint.includes('无需框选'), 'standalone full-frame guidance missing: ' + JSON.stringify(uiF));
+    assert(uiF.chip.includes('强化干扰') && uiF.chip.includes('全画面'), 'chip should show standalone full-frame: ' + uiF.chip);
+    assert(uiF.title.includes('全画面') && uiF.title.includes('强化干扰'), 'stage title should show standalone full-frame: ' + uiF.title);
+    assert(uiF.mutedBaseCards === 2, 'base mode cards should be muted in standalone full-frame: ' + uiF.mutedBaseCards);
+    assert(uiF.hardHidden === true && uiF.interfereHidden === false && uiF.regionsEmpty === true, 'standalone interference visibility wrong: ' + JSON.stringify(uiF));
+    /* switching scope to regions with zero regions must disable the action and explain */
+    await click('#interfere-scope-seg .seg-btn[data-scope="regions"]');
+    await sleep(100);
+    const uiGuard = await evalJS('(() => ({ disabled: document.getElementById("process-btn").disabled, state: document.getElementById("handoff-state").textContent, chip: document.getElementById("stage-mode-chip").textContent }))()');
+    assert(uiGuard.disabled === true && uiGuard.state.includes('框选'), 'region scope with no region must stay blocked: ' + JSON.stringify(uiGuard));
+    await click('#interfere-scope-seg .seg-btn[data-scope="full"]');
+    await sleep(100);
+    const reEnabled = await evalJS('!document.getElementById("process-btn").disabled');
+    assert(reEnabled === true, 'switching back to full-frame should re-enable process');
+    await setInput('#alpha-range', '20', 'input');
+    await setInput('#scale-range', '4', 'input');
+    await setInput('#blur-range', '1', 'input');
+    await scrollTo('#preview-canvas', 'center');
+    await shot('11-interfere-standalone-editing.png', false);
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    const soloPre = await evalJS('(() => { const s = window.__DECOUPLE__.state; const W = s.width; const pts = [[5,5],[20,20],[100,20],[300,40],[650,20],[700,300],[20,400],[600,400]]; function px(x, y) { const k = (y * W + x) * 4; return [s.workPixels[k], s.workPixels[k+1], s.workPixels[k+2], s.workPixels[k+3]]; } return pts.map(function (p) { return px(p[0], p[1]); }); })()');
+    await finishHandoff();
+    snap = await getSnapshot();
+    assert(snap.phase === 'locked' && snap.regions.length === 0, 'standalone handoff must lock with zero regions: ' + JSON.stringify(snap));
+    assert(snap.interference.enabled === true && snap.interference.fullFrame === true && snap.interference.alpha === 20, 'standalone snapshot wrong: ' + JSON.stringify(snap.interference));
+    assert(snap.audit.sampleReads === 0 && snap.audit.regionPixelsRead === 0 && snap.audit.violations.length === 0, 'standalone audit failed: ' + JSON.stringify(snap.audit));
+    assert(snap.audit.outsidePixelsCopied === snap.width * snap.height && snap.audit.outsideSegmentsRead === snap.height, 'standalone must copy whole image through outside-only path: ' + JSON.stringify(snap.audit));
+    const soloPost = await evalJS('(() => { const s = window.__DECOUPLE__.state; const W = s.width; const pts = [[5,5],[20,20],[100,20],[300,40],[650,20],[700,300],[20,400],[600,400]]; function px(x, y) { const k = (y * W + x) * 4; return [s.canvasPixels[k], s.canvasPixels[k+1], s.canvasPixels[k+2], s.canvasPixels[k+3]]; } return pts.map(function (p) { return px(p[0], p[1]); }); })()');
+    const soloChanged = soloPre.reduce(function (acc, p, i) { return acc + (JSON.stringify(p) !== JSON.stringify(soloPost[i]) ? 1 : 0); }, 0);
+    assert(soloChanged > 0, 'standalone full-frame interference must affect pixels');
+    results.cases.interfereStandalone = { regions: snap.regions, interference: snap.interference, audit: snap.audit, sampleChanged: soloChanged };
+    await scrollTo('#preview-canvas', 'center');
+    await shot('11-interfere-standalone-locked.png', false);
+    await scrollTo('#export-btn', 'center');
+    artifactTag = 'interfere-standalone';
+    const soloPng = await exportVerifyWithBase('png', 'png', 'doc-decoupled');
+    results.files.interfereStandaloneExport = path.relative(ROOT, soloPng.file);
+    results.files.interfereStandaloneOriginal = path.relative(ROOT, docPng);
+
     /* ---------------- final error check ---------------- */
     const unexpected = pageErrors.filter((e) => !/favicon\.ico/i.test(e));
     assert(unexpected.length === 0, 'page errors detected:\n' + unexpected.join('\n'));
