@@ -21,7 +21,7 @@ const INDEX_URL = pathToFileURL(INDEX_PATH).href;
 const RESOURCE_ICON_PATH = path.join(process.resourcesPath, 'icon.ico');
 const ICON_PATH = fs.existsSync(RESOURCE_ICON_PATH) ? RESOURCE_ICON_PATH : path.join(ROOT, 'build', 'icon.ico');
 
-const ALLOWED_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
+const SavePolicy = require('./save-policy.js');
 const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
 
 let mainWindow = null;
@@ -48,11 +48,10 @@ function registerSaveHandler() {
       if (!payload || typeof payload.filename !== 'string') {
         return { canceled: false, error: 'invalid export payload' };
       }
-      const filename = path.basename(payload.filename).replace(/[\\/:*?"<>|]/g, '_') || 'decouple-export.png';
-      const ext = path.extname(filename).toLowerCase();
-      if (ALLOWED_EXTS.indexOf(ext) < 0) {
-        return { canceled: false, error: 'unsupported export extension' };
-      }
+      const suggested = SavePolicy.validateSuggestedName(payload.filename);
+      if (!suggested.ok) return { canceled: false, error: suggested.error };
+      const filename = suggested.filename;
+      const ext = suggested.ext;
       const bytes = payload.bytes;
       if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) {
         return { canceled: false, error: 'empty export payload' };
@@ -99,6 +98,11 @@ function registerSaveHandler() {
         }
         targetPath = picked.filePath;
       }
+      /* The Save As dialog offers an "all files" filter, so the path actually
+       * chosen by the user can differ from the sanitised payload filename.
+       * Validate the FINAL path, not just the suggested name. */
+      const targetCheck = SavePolicy.validateTargetPath(targetPath);
+      if (!targetCheck.ok) return { canceled: false, error: targetCheck.error };
       await fs.promises.writeFile(targetPath, buffer);
       return { canceled: false, filename: filename, savedPath: targetPath, bytes: buffer.length };
     } catch (err) {
@@ -129,7 +133,9 @@ function createWindow() {
       sandbox: true,
       webSecurity: true,
       spellcheck: false,
-      devTools: true
+      /* DevTools stay available in development but are off in packaged builds
+       * unless explicitly requested for support/debugging. */
+      devTools: process.env.DECOUPLE_DEVTOOLS === '1' || (!app.isPackaged && process.env.NODE_ENV !== 'production')
     }
   });
 
@@ -143,15 +149,10 @@ function createWindow() {
   });
 
   // Block any new window; open http(s) links in the user's normal browser.
+  // Navigation is intercepted once, globally, by the web-contents-created handler.
   mainWindow.webContents.setWindowOpenHandler(function (details) {
     openExternalIfWeb(details.url);
     return { action: 'deny' };
-  });
-  mainWindow.webContents.on('will-navigate', function (event, url) {
-    if (!isSafeInternal(url)) {
-      event.preventDefault();
-      openExternalIfWeb(url);
-    }
   });
   mainWindow.webContents.on('will-attach-webview', function (event) {
     event.preventDefault();
