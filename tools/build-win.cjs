@@ -29,9 +29,20 @@ if (!fs.existsSync(cli)) {
 const env = Object.assign({}, process.env);
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.ELECTRON_NO_ATTACH_CONSOLE;
-env.ELECTRON_MIRROR = env.ELECTRON_MIRROR || 'https://npmmirror.com/mirrors/electron/';
-env.ELECTRON_BUILDER_BINARIES_MIRROR = env.ELECTRON_BUILDER_BINARIES_MIRROR || 'https://npmmirror.com/mirrors/electron-builder-binaries/';
-env.npm_config_registry = env.npm_config_registry || 'https://registry.npmmirror.com';
+if (process.env.DECOUPLE_OFFICIAL_MIRRORS === '1') {
+  // Opt in to upstream endpoints for reproducible/offline-policy builds.
+  delete env.ELECTRON_MIRROR;
+  delete env.ELECTRON_BUILDER_BINARIES_MIRROR;
+  delete env.npm_config_registry;
+} else {
+  env.ELECTRON_MIRROR = env.ELECTRON_MIRROR || 'https://npmmirror.com/mirrors/electron/';
+  env.ELECTRON_BUILDER_BINARIES_MIRROR = env.ELECTRON_BUILDER_BINARIES_MIRROR || 'https://npmmirror.com/mirrors/electron-builder-binaries/';
+  env.npm_config_registry = env.npm_config_registry || 'https://registry.npmmirror.com';
+  console.log('[build-win] using mirrors: electron=' + env.ELECTRON_MIRROR +
+    ', builder=' + env.ELECTRON_BUILDER_BINARIES_MIRROR +
+    ', registry=' + env.npm_config_registry +
+    ' (set DECOUPLE_OFFICIAL_MIRRORS=1 to disable)');
+}
 env.CSC_IDENTITY_AUTO_DISCOVERY = env.CSC_IDENTITY_AUTO_DISCOVERY || 'false';
 
 // electron-builder asks the package manager for the production dependency tree.
@@ -95,15 +106,22 @@ const cacheName = cacheDirectoryName();
 console.log('[build-win] portable temp cache: %TEMP%\\' + cacheName);
 
 const templatePath = path.join(ROOT, 'node_modules', 'app-builder-lib', 'templates', 'nsis', 'portable.nsi');
-let originalTemplate = null;
+const backupPath = templatePath + '.decouple-backup';
 let res;
 try {
-  originalTemplate = fs.readFileSync(templatePath, 'utf8');
-  if (originalTemplate.includes('DECOUPLE_PERSISTENT_CACHE')) {
-    // A previous build may have been interrupted after patching; keep the cached-portable template.
-    originalTemplate = null;
-  } else {
-    let patched = originalTemplate.replace(
+  let current = fs.readFileSync(templatePath, 'utf8');
+  if (current.includes('DECOUPLE_PERSISTENT_CACHE')) {
+    // Previous run was killed mid-patch: restore from the backup instead of
+    // silently abandoning the restore and leaving node_modules modified.
+    if (!fs.existsSync(backupPath)) throw new Error('portable.nsi is patched but backup is missing: ' + backupPath);
+    const backup = fs.readFileSync(backupPath, 'utf8');
+    if (backup.includes('DECOUPLE_PERSISTENT_CACHE')) throw new Error('portable.nsi backup is also patched; reinstall app-builder-lib');
+    fs.writeFileSync(templatePath, backup, 'utf8');
+    current = backup;
+  }
+  fs.writeFileSync(backupPath, current, 'utf8');
+  if (!current.includes('DECOUPLE_PERSISTENT_CACHE')) {
+    let patched = current.replace(
       /  RMDir \/r \$INSTDIR\r?\n  SetOutPath \$INSTDIR\r?\n/,
       '  ; DECOUPLE_PERSISTENT_CACHE: reuse a completed extraction across launches.\r\n' +
       '  IfFileExists "$INSTDIR\\decouple-cache.ok" 0 decouple_extract\r\n' +
@@ -141,7 +159,14 @@ try {
     '--config.portable.unpackDirName=' + cacheName
   ], { cwd: ROOT, env, stdio: 'inherit' });
 } finally {
-  if (originalTemplate !== null) fs.writeFileSync(templatePath, originalTemplate, 'utf8');
+  if (fs.existsSync(backupPath)) {
+    try {
+      fs.writeFileSync(templatePath, fs.readFileSync(backupPath, 'utf8'), 'utf8');
+      fs.rmSync(backupPath, { force: true });
+    } catch (e) {
+      console.error('[build-win] failed to restore portable.nsi template: ' + e.message);
+    }
+  }
 }
 if (!res || res.status !== 0) {
   console.error('[build-win] electron-builder failed with exit code ' + (res ? res.status : 'unknown'));

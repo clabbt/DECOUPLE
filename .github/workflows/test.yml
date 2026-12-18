@@ -1,0 +1,36 @@
+name: core tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run core unit tests
+        run: node tests/core.test.js
+      - name: Run save-policy unit tests
+        run: node tests/save-policy.test.js
+      - name: Run worker bundle unit tests
+        run: node tests/worker.test.js
+      - name: Verify generated worker bundle is in sync
+        run: node tools/build-worker.cjs --check
+      - name: Check JavaScript syntax
+        run: |
+          node --check assets/app.js
+          node --check assets/app-canvas.js
+          node --check assets/app-engine.js
+          node --check assets/app-export.js
+          node --check assets/core-worker-source.js
+          node --check desktop/main.js
+          node --check desktop/preload.js
+          node --check desktop/save-policy.js
+          node --check js/core/worker-bootstrap.js
+          node --check tools/build-worker.cjs
+          node --check tools/build-win.cjs

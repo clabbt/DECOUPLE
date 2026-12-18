@@ -298,6 +298,10 @@ async function main() {
     assert(snap.workPixelsHeld === false && snap.canvasPixelsHeld === true, 'handoff must release work copy and keep only new canvas');
     assert(snap.audit.regionPixelsRead === 0 && snap.audit.violations.length === 0, 'data contract audit failed: ' + JSON.stringify(snap.audit));
     assert(snap.audit.outsidePixelsCopied > 0, 'outside pixels copied should be > 0');
+    results.engine = snap.lastRun ? snap.lastRun.engine : 'n/a';
+    if (snap.workerSource) {
+      assert(snap.lastRun && snap.lastRun.engine === 'worker', 'desktop handoff should run in Web Worker: ' + JSON.stringify(snap.lastRun));
+    }
     assert(snap.interference && snap.interference.enabled === false, 'default desktop flow should have interference disabled');
     assert(snap.confirmPending === false, 'confirmation state should clear after handoff');
     results.handoff = { regions: snap.regions, audit: snap.audit };
@@ -359,7 +363,10 @@ async function main() {
     results.ok = true;
     fs.writeFileSync(RESULT, JSON.stringify(results, null, 2));
     console.log('DESKTOP SMOKE PASS');
-    console.log(JSON.stringify({ exe: results.exe, electron: bridge.electron, chrome: bridge.chrome, exports: results.exports, audit: snap.audit, shots: results.shots.length }, null, 2));
+    console.log(JSON.stringify({ exe: results.exe, electron: bridge.electron, chrome: bridge.chrome, engine: results.engine, exports: results.exports, audit: snap.audit, shots: results.shots.length }, null, 2));
+  } catch (err) {
+    results._error = String(err && err.stack ? err.stack : err);
+    throw err;
   } finally {
     if (cdp) {
       try { await cdp.send('Runtime.evaluate', { expression: 'window.close()' }); } catch (e) { /* ignore */ }

@@ -17,7 +17,11 @@ const SHOTS = path.join(CACHE, 'shots');
 const DL = path.join(CACHE, 'downloads');
 const ARTIFACTS = path.join(CACHE, 'artifacts');
 const PROFILE = path.join(CACHE, 'chrome-profile');
-const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const CHROME = process.env.CHROME_PATH || (process.platform === 'win32'
+  ? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+  : process.platform === 'darwin'
+    ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+    : '/usr/bin/google-chrome');
 const NODE_NAME = path.basename(process.execPath);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -99,7 +103,9 @@ async function main() {
   const chrome = externalPort ? null : spawn(CHROME, [
     '--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + PROFILE,
     '--window-size=1440,1000', '--hide-scrollbars', '--force-device-scale-factor=1',
-    '--allow-file-access-from-files', '--disable-extensions', '--no-first-run',
+    /* Deliberately NO --allow-file-access-from-files: the app must work under the
+     * strict file:// origin (Blob Worker + plain <script> sources only). */
+    '--disable-extensions', '--no-first-run',
     '--no-default-browser-check', '--disable-popup-blocking', '--disable-features=Translate',
     'about:blank'
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -254,33 +260,6 @@ async function main() {
       await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir, eventsEnabled: true });
       await sleep(150);
     }
-    async function exportAndVerify(fmt, ext) {
-      await clearDownloads();
-      const before = await getSnapshot();
-      await click('#export-btn');
-      await waitEval('(() => { const s = window.__DECOUPLE__.getSnapshot(); return s.phase === "exported" && s.exported && s.exported.format === ' + JSON.stringify(fmt) + '; })()', 'export ' + fmt, 30000);
-      const file = path.join(downloadDir, before.exportNameBase + '.' + ext);
-      const t0 = Date.now();
-      while (Date.now() - t0 < 12000) {
-        if (fs.existsSync(file) && fs.statSync(file).size > 100) {
-          const size1 = fs.statSync(file).size;
-          await sleep(250);
-          if (fs.existsSync(file) && fs.statSync(file).size === size1) break;
-        }
-        await sleep(120);
-      }
-      assert(fs.existsSync(file), 'download missing: ' + file + ' dir=' + fs.readdirSync(downloadDir).join(','));
-      const bytes = fs.readFileSync(file);
-      const scan = Metadata.scanMetadata(new Uint8Array(bytes));
-      const expectedFormat = fmt === 'jpeg' ? 'JPEG' : fmt.toUpperCase();
-      assert(scan.clean === true, fmt + ' export metadata not clean: ' + scan.detail);
-      assert(scan.format === expectedFormat, fmt + ' export format mismatch: ' + scan.format);
-      const uiText = await evalJS('document.getElementById("export-result").innerText');
-      assert(uiText.includes('已保存'), 'export result UI not success: ' + uiText);
-      results.files[fmt + 'Exports'] = results.files[fmt + 'Exports'] || [];
-      results.files[fmt + 'Exports'].push({ path: path.relative(ROOT, file), bytes: bytes.length, scan: scan.detail });
-      return { file, bytes, scan, size: bytes.length };
-    }
     async function twoStepHandoff() {
       const s0 = await getSnapshot();
       assert(s0.phase === 'editing', 'handoff requires editing phase');
@@ -291,10 +270,12 @@ async function main() {
       assert(btnInfo.cls.includes('is-confirm') && btnInfo.text.includes('确认'), 'confirm button state missing: ' + JSON.stringify(btnInfo));
       return pending;
     }
-    async function finishHandoff() {
+    async function finishHandoff(expectedEngine) {
       await click('#process-btn');
       await waitEval('window.__DECOUPLE__.getSnapshot().phase === "locked"', 'locked phase after handoff', 25000);
       const snap = await getSnapshot();
+      const wantEngine = expectedEngine || 'worker';
+      assert(snap.lastRun && snap.lastRun.engine === wantEngine, 'handoff engine should be ' + wantEngine + ': ' + JSON.stringify(snap.lastRun));
       assert(snap.workPixelsHeld === false, 'work copy must be released after handoff');
       assert(snap.canvasPixelsHeld === true, 'replacement canvas must exist after handoff');
       assert(snap.audit && snap.audit.regionPixelsRead === 0, 'region pixels must never be read: ' + JSON.stringify(snap.audit));
@@ -660,14 +641,353 @@ async function main() {
     results.files.interfereStandaloneExport = path.relative(ROOT, soloPng.file);
     results.files.interfereStandaloneOriginal = path.relative(ROOT, docPng);
 
+    /* ---------------- Case G: large image — redraw cache, worker cancel, responsiveness ---------------- */
+    console.log('CASE G: large image redraw cache, cancel and worker responsiveness (large.png)');
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before large case');
+    const largePng = path.join(FIX, 'large.png');
+    assert(fs.existsSync(largePng), 'large fixture missing: run tests/make_fixtures.py');
+    await importFile(largePng, 'large.png');
+    snap = await getSnapshot();
+    assert(snap.width === 2400 && snap.height === 1600, 'large image size mismatch: ' + snap.width + 'x' + snap.height);
+    assert(snap.workerSource === true, 'worker source script not loaded');
+    const redrawBefore = snap.redraw;
+    await drag(300, 320, 980, 620, 8);
+    snap = await getSnapshot();
+    assert(snap.regions.length === 1, 'large region not created: ' + JSON.stringify(snap.regions));
+    assert(snap.redraw.cacheHits > redrawBefore.cacheHits, 'redraw base cache should be hit while dragging: ' + JSON.stringify({ before: redrawBefore, after: snap.redraw }));
+    assert(snap.redraw.cacheMisses - redrawBefore.cacheMisses <= 2, 'redraw base cache should not rebuild on every pointermove: ' + JSON.stringify({ before: redrawBefore, after: snap.redraw }));
+    assert(snap.redraw.cached === true, 'base cache should be populated for editing');
+    results.cases.largeRedraw = { before: redrawBefore, after: snap.redraw };
+
+    /* full-frame heavy interference so the worker job is still running when we cancel */
+    await click('#interfere-toggle');
+    await sleep(120);
+    await click('#interfere-scope-seg .seg-btn[data-scope="full"]');
+    await sleep(80);
+    await setInput('#alpha-range', '40', 'input');
+    await setInput('#scale-range', '2', 'input');
+    await setInput('#blur-range', '3', 'input');
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await evalJS('document.getElementById("process-btn").click()');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "processing"', 'processing phase for cancel case', 5000);
+    const cancelUi = await evalJS('(() => ({ resetText: document.getElementById("reset-btn").textContent, disabled: document.getElementById("reset-btn").disabled }))()');
+    assert(cancelUi.resetText.includes('取消') && cancelUi.disabled === false, 'processing state should offer cancel: ' + JSON.stringify(cancelUi));
+    await sleep(60);
+    await evalJS('document.getElementById("reset-btn").click()');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "editing"', 'editing after cancel', 5000);
+    const canceled = await getSnapshot();
+    assert(canceled.regions.length === 1 && canceled.workPixelsHeld === true && canceled.canvasPixelsHeld === false, 'cancel must restore editing with work copy and regions intact: ' + JSON.stringify(canceled));
+    assert(canceled.lastRun && canceled.lastRun.canceled === true && canceled.lastRun.engine === 'worker', 'cancel should terminate a running worker job: ' + JSON.stringify(canceled.lastRun));
+    assert(canceled.audit === null, 'cancel should not leave audit results: ' + JSON.stringify(canceled.audit));
+    const cancelResetText = await evalJS('document.getElementById("reset-btn").textContent');
+    assert(cancelResetText === '重新开始', 'reset label should return after cancel: ' + cancelResetText);
+    await sleep(600);
+    const afterCancel = await getSnapshot();
+    assert(afterCancel.phase === 'editing' && afterCancel.lastRun && afterCancel.lastRun.canceled === true, 'cancelled worker must not deliver a late result: ' + JSON.stringify({ phase: afterCancel.phase, lastRun: afterCancel.lastRun }));
+    results.cases.cancel = { lastRun: canceled.lastRun, regions: canceled.regions.length };
+
+    /* run the same job to completion while probing main-thread responsiveness */
+    /* Record every progress step from the attribute so a bar that moves backwards
+     * (e.g. the processing view reporting a lower value than the worker stages it
+     * follows, or interference ending above the locked step) fails the run. */
+    await evalJS('(() => { window.__progSeq = []; const bar = document.getElementById("progress-bar"); window.__progObs = new MutationObserver(function () { const v = parseInt(bar.getAttribute("aria-valuenow"), 10); if (!window.__progSeq.length || window.__progSeq[window.__progSeq.length - 1] !== v) window.__progSeq.push(v); }); window.__progObs.observe(bar, { attributes: true, attributeFilter: ["aria-valuenow"] }); })()');
+    await evalJS('window.__probe = { ticks: 0, timer: setInterval(function () { window.__probe.ticks++; }, 10) };');
+    await twoStepHandoff();
+    await evalJS('document.getElementById("process-btn").click()');
+    let sawProcessing = false, maxEvalMs = 0, probes = 0, snapAfter = null;
+    const tProc = Date.now();
+    while (Date.now() - tProc < 30000) {
+      const e0 = Date.now();
+      const stateProbe = await evalJS('({ phase: window.__DECOUPLE__.getSnapshot().phase, ticks: window.__probe.ticks })');
+      const evalMs = Date.now() - e0;
+      if (evalMs > maxEvalMs) maxEvalMs = evalMs;
+      if (stateProbe.phase === 'processing') { sawProcessing = true; probes++; }
+      if (stateProbe.phase === 'locked' || stateProbe.phase === 'error') { snapAfter = await getSnapshot(); break; }
+      await sleep(20);
+    }
+    assert(sawProcessing, 'never observed processing phase for large job');
+    assert(snapAfter && snapAfter.phase === 'locked', 'large job did not lock: ' + JSON.stringify(snapAfter && { phase: snapAfter.phase, lastRun: snapAfter.lastRun }));
+    const probeTicks = await evalJS('(() => { clearInterval(window.__probe.timer); return window.__probe.ticks; })()');
+    const progressSeq = await evalJS('(() => { window.__progObs.disconnect(); delete window.__progObs; return window.__progSeq.slice(); })()');
+    assert(progressSeq.length >= 4, 'worker run should report several progress steps: ' + JSON.stringify(progressSeq));
+    assert(progressSeq[0] >= 30 && progressSeq[0] < 58, 'processing should start above the editing step and below the handoff step: ' + JSON.stringify(progressSeq));
+    assert(progressSeq[progressSeq.length - 1] === 90, 'progress should settle on the locked step (90): ' + JSON.stringify(progressSeq));
+    for (let pi = 1; pi < progressSeq.length; pi++) {
+      assert(progressSeq[pi] >= progressSeq[pi - 1], 'progress bar must never move backwards: ' + JSON.stringify(progressSeq));
+    }
+    assert(snapAfter.lastRun && snapAfter.lastRun.engine === 'worker', 'large job should run in worker: ' + JSON.stringify(snapAfter.lastRun));
+    assert(probeTicks >= 3, 'main-thread timer should keep firing while worker processes (ticks=' + probeTicks + ', probes=' + probes + ')');
+    assert(maxEvalMs < 300, 'main thread stalled during large processing (max eval latency ' + maxEvalMs + 'ms)');
+    assert(snapAfter.workPixelsHeld === false && snapAfter.canvasPixelsHeld === true, 'large job handoff memory state wrong');
+    assert(snapAfter.audit && snapAfter.audit.regionPixelsRead === 0 && snapAfter.audit.violations.length === 0, 'large job audit failed: ' + JSON.stringify(snapAfter.audit));
+    assert(snapAfter.audit.outsidePixelsCopied === snapAfter.width * snapAfter.height - canceled.regions[0].w * canceled.regions[0].h, 'large job outside copy count mismatch: ' + JSON.stringify(snapAfter.audit));
+    assert(snapAfter.redraw.cached === true && snapAfter.redraw.cacheMisses >= 2, 'locked canvas should refresh base cache: ' + JSON.stringify(snapAfter.redraw));
+    results.cases.largeRun = { elapsedMs: snapAfter.lastRun.elapsedMs, maxEvalMs, probes, ticks: probeTicks, audit: snapAfter.audit, progress: progressSeq };
+    await scrollTo('#preview-canvas', 'center');
+    await shot('12-large-locked.png', false);
+
+    /* ---------------- Case H: main-thread fallbacks ---------------- */
+    console.log('CASE H: explicit main-thread and worker-crash fallbacks (doc.png)');
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before fallback case');
+    await importFile(docPng, 'doc.png');
+    await drag(46, 166, 332, 210);
+    await evalJS('window.__DECOUPLE_DISABLE_WORKER__ = true');
+    await evalJS('(() => { window.__mainProg = []; const bar = document.getElementById("progress-bar"); window.__mainObs = new MutationObserver(function () { const v = parseInt(bar.getAttribute("aria-valuenow"), 10); if (!window.__mainProg.length || window.__mainProg[window.__mainProg.length - 1] !== v) window.__mainProg.push(v); }); window.__mainObs.observe(bar, { attributes: true, attributeFilter: ["aria-valuenow"] }); })()');
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await finishHandoff('main');
+    snap = await getSnapshot();
+    const mainProgress = await evalJS('(() => { window.__mainObs.disconnect(); delete window.__mainObs; const seq = window.__mainProg.slice(); delete window.__mainProg; return seq; })()');
+    assert(snap.lastRun.engine === 'main' && snap.lastRun.modeLog, 'main-thread fallback should record engine: ' + JSON.stringify(snap.lastRun));
+    /* The async main-thread pipeline yields between stages, so the observer must see
+     * multiple intermediate values instead of one merged final value. */
+    assert(mainProgress.length >= 5, 'main-thread fallback should paint several progress steps: ' + JSON.stringify(mainProgress));
+    assert(mainProgress[mainProgress.length - 1] === 90, 'main fallback progress should settle on 90: ' + JSON.stringify(mainProgress));
+    for (let pi = 1; pi < mainProgress.length; pi++) {
+      assert(mainProgress[pi] >= mainProgress[pi - 1], 'main fallback progress must not move backwards: ' + JSON.stringify(mainProgress));
+    }
+    assert(mainProgress.some((v) => v >= 52 && v <= 58), 'main fallback handoff progress missing: ' + JSON.stringify(mainProgress));
+    assert(mainProgress.some((v) => v >= 78 && v <= 86), 'main fallback region progress missing: ' + JSON.stringify(mainProgress));
+    results.cases.engineMain = { lastRun: snap.lastRun, progress: mainProgress };
+    await evalJS('window.__DECOUPLE_DISABLE_WORKER__ = false');
+
+    /* force the worker script to throw once: host must fall back to the DOM path */
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before crash fallback');
+    await importFile(docPng, 'doc.png');
+    await drag(46, 166, 332, 210);
+    const errorsBeforeForced = pageErrors.length;
+    await evalJS('window.__SAVED_WORKER_SOURCE = window.DECOUPLE_WORKER_SOURCE; window.DECOUPLE_WORKER_SOURCE = "throw new Error(\\"forced worker failure\\")";');
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await finishHandoff('worker-fallback');
+    snap = await getSnapshot();
+    assert(snap.lastRun.engine === 'worker-fallback', 'worker crash should fall back to main thread: ' + JSON.stringify(snap.lastRun));
+    results.cases.engineFallback = { lastRun: snap.lastRun, pageErrors: pageErrors.slice(errorsBeforeForced) };
+    await evalJS('window.DECOUPLE_WORKER_SOURCE = window.__SAVED_WORKER_SOURCE; delete window.__SAVED_WORKER_SOURCE;');
+
+    /* cancel mid-run on the async main-thread fallback: the work copy must stay intact */
+    await evalJS('window.__DECOUPLE_DISABLE_WORKER__ = true');
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before main cancel');
+    await importFile(largePng, 'large.png');
+    await drag(300, 320, 1500, 1000, 8);
+    await evalJS('document.querySelector("#panel-params input[name=mode][value=decoy]").click()');
+    await sleep(100);
+    await click('#interfere-toggle');
+    await sleep(100);
+    await click('#interfere-scope-seg .seg-btn[data-scope="full"]');
+    await sleep(80);
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await evalJS('document.getElementById("process-btn").click()');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "processing"', 'processing for main-cancel case', 5000);
+    await sleep(40);
+    await evalJS('document.getElementById("reset-btn").click()');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "editing"', 'editing after main-thread cancel', 8000);
+    const mainCanceled = await getSnapshot();
+    assert(mainCanceled.regions.length === 1 && mainCanceled.workPixelsHeld === true && mainCanceled.canvasPixelsHeld === false, 'main-thread cancel must restore editing with work copy and regions intact: ' + JSON.stringify(mainCanceled));
+    assert(mainCanceled.lastRun && mainCanceled.lastRun.canceled === true && mainCanceled.lastRun.engine === 'main', 'main-thread cancel should be recorded as engine main: ' + JSON.stringify(mainCanceled.lastRun));
+    assert(mainCanceled.audit === null, 'main-thread cancel should not leave audit results: ' + JSON.stringify(mainCanceled.audit));
+    await sleep(700);
+    const mainAfterCancel = await getSnapshot();
+    assert(mainAfterCancel.phase === 'editing' && mainAfterCancel.lastRun && mainAfterCancel.lastRun.canceled === true && mainAfterCancel.workPixelsHeld === true, 'cancelled main-thread run must not deliver a late result: ' + JSON.stringify({ phase: mainAfterCancel.phase, lastRun: mainAfterCancel.lastRun }));
+    const mainCancelBar = await evalJS('document.getElementById("progress-bar").getAttribute("aria-valuenow")');
+    assert(mainCancelBar === '30', 'cancelled main-thread pipeline must not overwrite the editing progress bar: ' + mainCancelBar);
+    results.cases.mainCancel = { lastRun: mainCanceled.lastRun, regions: mainCanceled.regions.length };
+    await evalJS('window.__DECOUPLE_DISABLE_WORKER__ = false');
+
+    /* ---------------- Case I: edge matrix — decoy textures, noise, alpha 0, yield cancel, preflight fallback ---------------- */
+    console.log('CASE I: edge matrix (texture/noise/alpha0/yield-cancel/preflight-fallback)');
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before edge case');
+    const resetSnap = await getSnapshot();
+    assert(resetSnap.redraw.cached === false, 'reset should release the offscreen base cache: ' + JSON.stringify(resetSnap.redraw));
+
+    /* I1: decoy texture in worker */
+    await importFile(photoJpg, 'photo.jpg');
+    await drag(56, 276, 342, 346);
+    await evalJS('document.querySelector("#panel-params input[name=mode][value=decoy]").click()');
+    await sleep(100);
+    await click('#decoy-type-seg .seg-btn[data-type="texture"]');
+    const texPre = await evalJS('(() => { const s = window.__DECOUPLE__.state; const r = s.regions[0]; const W = s.width; function px(x,y){const k=(y*W+x)*4; return [s.workPixels[k],s.workPixels[k+1],s.workPixels[k+2]];} return { outside: px(5,5), inside: px(r.x+4,r.y+4), inside2: px(r.x+Math.floor(r.w/2), r.y+Math.floor(r.h/2)) }; })()');
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await finishHandoff('worker');
+    snap = await getSnapshot();
+    const texPost = await evalJS('(() => { const s = window.__DECOUPLE__.state; const r = s.regions[0]; const W = s.width; function px(x,y){const k=(y*W+x)*4; return [s.canvasPixels[k],s.canvasPixels[k+1],s.canvasPixels[k+2]];} return { outside: px(5,5), inside: px(r.x+4,r.y+4), inside2: px(r.x+Math.floor(r.w/2), r.y+Math.floor(r.h/2)) }; })()');
+    assert(snap.audit.sampleReads > 0 && snap.audit.regionPixelsRead === 0, 'texture decoy audit wrong: ' + JSON.stringify(snap.audit));
+    assert(JSON.stringify(texPre.outside) === JSON.stringify(texPost.outside), 'texture decoy must preserve outside pixel');
+    assert(JSON.stringify(texPre.inside) !== JSON.stringify(texPost.inside) || JSON.stringify(texPre.inside2) !== JSON.stringify(texPost.inside2), 'texture decoy must change region pixels');
+    results.cases.edgeTexture = { engine: snap.lastRun.engine, audit: snap.audit };
+
+    /* I2: hard noise fill in worker */
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before noise case');
+    await importFile(docPng, 'doc.png');
+    await drag(46, 166, 332, 210);
+    await click('#hard-fill-seg .seg-btn[data-fill="noise"]');
+    const noisePre = await evalJS('(() => { const s = window.__DECOUPLE__.state; function px(x,y){const k=(y*s.width+x)*4; return [s.workPixels[k],s.workPixels[k+1],s.workPixels[k+2]];} return { outside: px(5,5) }; })()');
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await finishHandoff('worker');
+    snap = await getSnapshot();
+    const noisePost = await evalJS('(() => { const s = window.__DECOUPLE__.state; const r = s.regions[0]; const W = s.width; const seen = new Set(); let first = null; for (let y = r.y + 2; y < r.y + r.h - 2; y += 3) for (let x = r.x + 2; x < r.x + r.w - 2; x += 3) { const k = (y * W + x) * 4; const key = s.canvasPixels[k] + "," + s.canvasPixels[k+1] + "," + s.canvasPixels[k+2]; seen.add(key); if (!first) first = key; } const k0 = (5 * W + 5) * 4; return { colors: seen.size, first, outside: [s.canvasPixels[k0], s.canvasPixels[k0+1], s.canvasPixels[k0+2]] }; })()');
+    assert(JSON.stringify(noisePre.outside) === JSON.stringify(noisePost.outside), 'noise fill must preserve outside pixel');
+    assert(noisePost.colors > 10, 'noise fill should produce many distinct colours in region, got ' + noisePost.colors);
+    assert(snap.audit.sampleReads === 0, 'noise fill must not sample outside: ' + JSON.stringify(snap.audit));
+    results.cases.edgeNoise = { colors: noisePost.colors, audit: snap.audit };
+
+    /* I3: alpha 0 interference is a no-op overlay */
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before alpha0 case');
+    await importFile(docPng, 'doc.png');
+    await drag(56, 122, 470, 300);
+    await click('#interfere-toggle');
+    await sleep(100);
+    await click('#interfere-scope-seg .seg-btn[data-scope="full"]');
+    await sleep(80);
+    await setInput('#alpha-range', '0', 'input');
+    const a0Pre = await evalJS('(() => { const s = window.__DECOUPLE__.state; const pts = [[5,5],[100,40],[700,300]]; return pts.map(function (p) { const k = (p[1]*s.width+p[0])*4; return [s.workPixels[k],s.workPixels[k+1],s.workPixels[k+2]]; }); })()');
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await finishHandoff('worker');
+    snap = await getSnapshot();
+    const a0Post = await evalJS('(() => { const s = window.__DECOUPLE__.state; const pts = [[5,5],[100,40],[700,300]]; const out = pts.map(function (p) { const k = (p[1]*s.width+p[0])*4; return [s.canvasPixels[k],s.canvasPixels[k+1],s.canvasPixels[k+2]]; }); return { pts: out, interferenceMeta: s.processResult && s.processResult.interference ? s.processResult.interference.length : -1 }; })()');
+    assert(JSON.stringify(a0Pre) === JSON.stringify(a0Post.pts), 'alpha 0 interference must leave outside pixels untouched');
+    assert(a0Post.interferenceMeta === 0, 'alpha 0 interference should produce no interference metadata: ' + a0Post.interferenceMeta);
+    results.cases.edgeAlpha0 = { interferenceMeta: a0Post.interferenceMeta, audit: snap.audit };
+
+    /* I4: cancel during the 40 ms pre-spawn yield (job not yet created) */
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before yield-cancel case');
+    await importFile(docPng, 'doc.png');
+    await drag(46, 166, 332, 210);
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    const yieldPhase = await evalJS('(() => { document.getElementById("process-btn").click(); document.getElementById("reset-btn").click(); return window.__DECOUPLE__.getSnapshot().phase; })()');
+    assert(yieldPhase === 'editing', 'cancel during pre-spawn yield should return to editing immediately, got ' + yieldPhase);
+    const yieldSnap = await getSnapshot();
+    assert(yieldSnap.lastRun && yieldSnap.lastRun.canceled === true && yieldSnap.lastRun.engine === 'pending', 'yield cancel should record a pending canceled run: ' + JSON.stringify(yieldSnap.lastRun));
+    assert(yieldSnap.workPixelsHeld === true && yieldSnap.regions.length === 1, 'yield cancel must keep work copy and regions');
+    await sleep(350);
+    const yieldAfter = await getSnapshot();
+    assert(yieldAfter.phase === 'editing' && yieldAfter.canvasPixelsHeld === false, 'pending processHandoff must not start after yield cancel: ' + JSON.stringify({ phase: yieldAfter.phase, canvas: yieldAfter.canvasPixelsHeld }));
+    results.cases.edgeYieldCancel = { lastRun: yieldSnap.lastRun };
+
+    /* I5: worker preflight fallback (e.g. OffscreenCanvas missing) for glyph decoys */
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before preflight fallback');
+    await importFile(photoJpg, 'photo.jpg');
+    await drag(56, 276, 342, 346);
+    await evalJS('document.querySelector("#panel-params input[name=mode][value=decoy]").click()');
+    await sleep(100);
+    await click('#decoy-type-seg .seg-btn[data-type="glyphs"]');
+    await evalJS('window.__SAVED_WORKER_SOURCE = window.DECOUPLE_WORKER_SOURCE; window.DECOUPLE_WORKER_SOURCE = "self.onmessage = function (e) { var m = e.data; self.postMessage({ type: \\"error\\", id: m.id, stage: \\"preflight\\", fallback: true, message: \\"OffscreenCanvas unavailable (simulated)\\", audit: null, buffer: null }); };";');
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await finishHandoff('worker-fallback');
+    snap = await getSnapshot();
+    assert(snap.lastRun.engine === 'worker-fallback', 'preflight fallback should run glyphs on main thread: ' + JSON.stringify(snap.lastRun));
+    const fallbackChanged = await evalJS('(() => { const s = window.__DECOUPLE__.state; const r = s.regions[0]; const W = s.width; const seen = new Set(); for (let y = r.y + 2; y < r.y + r.h - 2; y += 4) for (let x = r.x + 2; x < r.x + r.w - 2; x += 4) { const k = (y * W + x) * 4; seen.add(s.canvasPixels[k] + "," + s.canvasPixels[k+1] + "," + s.canvasPixels[k+2]); } return seen.size; })()');
+    assert(fallbackChanged > 1, 'glyph decoy fallback should still generate varied pixels, got ' + fallbackChanged);
+    results.cases.edgePreflightFallback = { lastRun: snap.lastRun, colors: fallbackChanged };
+    await evalJS('window.DECOUPLE_WORKER_SOURCE = window.__SAVED_WORKER_SOURCE; delete window.__SAVED_WORKER_SOURCE;');
+
+    /* I6: editing-state import guard keeps the session intact */
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before import guard');
+    await importFile(docPng, 'doc.png');
+    await drag(46, 166, 332, 210);
+    const guardBefore = await getSnapshot();
+    const doc = await cdp.send('DOM.getDocument', { depth: 1 });
+    const qInput = await cdp.send('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#file-input' });
+    await cdp.send('DOM.setFileInputFiles', { files: [photoJpg], nodeId: qInput.nodeId });
+    await evalJS('document.getElementById("file-input").dispatchEvent(new Event("change", { bubbles: true }))');
+    await sleep(350);
+    const guardAfter = await getSnapshot();
+    const guardToast = await evalJS('document.getElementById("toast").textContent');
+    const guardChip = await evalJS('document.getElementById("file-chip").textContent');
+    assert(guardAfter.phase === 'editing' && guardAfter.width === guardBefore.width && guardAfter.height === guardBefore.height, 'editing phase and dimensions should persist');
+    assert(guardAfter.regions.length === guardBefore.regions.length && JSON.stringify(guardAfter.regions) === JSON.stringify(guardBefore.regions), 'editing-state import must not reset the session: ' + JSON.stringify({ before: guardBefore.regions.length, after: guardAfter.regions.length }));
+    assert(guardToast.includes('重新开始'), 'editing-state import should explain the guard: ' + guardToast);
+    assert(guardChip.includes('doc.png'), 'file chip should remain doc.png: ' + guardChip);
+    assert(guardAfter.lastRun === null, 'editing-state import must not start processing');
+    results.cases.edgeImportGuard = { toast: guardToast, regions: guardAfter.regions.length };
+
+    /* I7: oversized (42 MP) import is rejected without disturbing the idle session */
+    const hugePng = path.join(FIX, 'huge.png');
+    assert(fs.existsSync(hugePng), 'huge fixture missing: run tests/make_fixtures.py');
+    await click('#reset-btn');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "idle"', 'idle before huge import');
+    const docHuge = await cdp.send('DOM.getDocument', { depth: 1 });
+    const qHuge = await cdp.send('DOM.querySelector', { nodeId: docHuge.root.nodeId, selector: '#file-input' });
+    await cdp.send('DOM.setFileInputFiles', { files: [hugePng], nodeId: qHuge.nodeId });
+    await evalJS('document.getElementById("file-input").dispatchEvent(new Event("change", { bubbles: true }))');
+    const tHuge = Date.now();
+    let hugeToast = '';
+    while (Date.now() - tHuge < 15000) {
+      hugeToast = await evalJS('document.getElementById("toast").textContent');
+      if (hugeToast.includes('40 MP') || hugeToast.includes('导入失败')) break;
+      await sleep(150);
+    }
+    const hugeSnap = await getSnapshot();
+    assert(hugeToast.includes('40 MP'), 'oversized import should mention the 40 MP guard: ' + hugeToast);
+    assert(hugeSnap.phase === 'idle' && hugeSnap.width === 0 && hugeSnap.workPixelsHeld === false && hugeSnap.canvasPixelsHeld === false, 'rejected import must leave the session idle: ' + JSON.stringify(hugeSnap));
+    results.cases.edgeHugeGuard = { toast: hugeToast };
+    /* a normal import still works after the rejection */
+    await importFile(docPng, 'doc.png');
+    await drag(46, 166, 332, 210);
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    await finishHandoff('worker');
+
+    /* I8: importing a new image from the locked state resets the session and base cache */
+    const lockedBefore = await getSnapshot();
+    assert(lockedBefore.phase === 'locked' && lockedBefore.canvasPixelsHeld === true, 'expected locked state before direct re-import');
+    const docRe = await cdp.send('DOM.getDocument', { depth: 1 });
+    const qRe = await cdp.send('DOM.querySelector', { nodeId: docRe.root.nodeId, selector: '#file-input' });
+    await cdp.send('DOM.setFileInputFiles', { files: [photoJpg], nodeId: qRe.nodeId });
+    await sleep(350);
+    const rePhase = await evalJS('window.__DECOUPLE__.state.phase');
+    if (rePhase !== 'editing') await evalJS('document.getElementById("file-input").dispatchEvent(new Event("change", { bubbles: true }))');
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "editing"', 'editing after direct re-import', 20000);
+    const reSnap = await getSnapshot();
+    assert(reSnap.width === 640 && reSnap.height === 420, 're-imported image dimensions wrong: ' + reSnap.width + 'x' + reSnap.height);
+    assert(reSnap.regions.length === 0 && reSnap.workPixelsHeld === true && reSnap.canvasPixelsHeld === false && reSnap.exported === null, 're-import must reset regions/buffers/export: ' + JSON.stringify(reSnap));
+    assert(reSnap.lastRun === null && reSnap.audit === null, 're-import must clear previous run state');
+    assert(reSnap.redraw.cached === true && reSnap.redraw.cacheMisses > lockedBefore.redraw.cacheMisses, 're-import must rebuild base cache for the new pixels: ' + JSON.stringify({ before: lockedBefore.redraw, after: reSnap.redraw }));
+    results.cases.edgeReimport = { before: lockedBefore.phase, after: reSnap.phase, dims: [reSnap.width, reSnap.height], redraw: reSnap.redraw };
+
+    /* I9: cancel during the pre-spawn yield followed immediately by a new run must not resurrect the stale run */
+    await drag(56, 276, 342, 346);
+    await evalJS('window.__workerCount = 0; window.__RealWorker = window.Worker; window.Worker = function (u) { window.__workerCount++; return new window.__RealWorker(u); };');
+    await scrollTo('#process-btn', 'center');
+    await twoStepHandoff();
+    const sprintPhase = await evalJS('(() => { const b = document.getElementById("process-btn"); const r = document.getElementById("reset-btn"); b.click(); r.click(); b.click(); b.click(); return window.__DECOUPLE__.getSnapshot().phase; })()');
+    assert(sprintPhase === 'processing', 'restarted run should be processing: ' + sprintPhase);
+    await waitEval('window.__DECOUPLE__.getSnapshot().phase === "locked"', 'locked after yield-cancel restart', 20000);
+    const sprintSnap = await getSnapshot();
+    const sprintWorkers = await evalJS('(() => { const n = window.__workerCount; window.Worker = window.__RealWorker; delete window.__RealWorker; return n; })()');
+    assert(sprintSnap.lastRun && sprintSnap.lastRun.engine === 'worker', 'restarted run should complete in worker: ' + JSON.stringify(sprintSnap.lastRun));
+    assert(sprintWorkers === 1, 'stale pre-yield invocation must not spawn a second worker (spawned ' + sprintWorkers + ')');
+    assert(sprintSnap.audit.regionPixelsRead === 0 && sprintSnap.audit.violations.length === 0, 'restarted run audit failed');
+    results.cases.edgeStaleRun = { workers: sprintWorkers, lastRun: sprintSnap.lastRun };
+
     /* ---------------- final error check ---------------- */
-    const unexpected = pageErrors.filter((e) => !/favicon\.ico/i.test(e));
+    const unexpected = pageErrors.filter((e) => !/favicon\.ico/i.test(e) && !/forced worker failure/i.test(e));
     assert(unexpected.length === 0, 'page errors detected:\n' + unexpected.join('\n'));
     results.pageErrors = unexpected;
     results.ok = true;
     fs.writeFileSync(path.join(CACHE, 'result.json'), JSON.stringify(results, null, 2));
     console.log('E2E PASS');
     console.log(JSON.stringify({ shots: results.shots.length, files: Object.keys(results.files).length, hardExports: results.cases.hardExports }, null, 2));
+  } catch (err) {
+    results._error = String(err && err.stack ? err.stack : err);
+    throw err;
   } finally {
     if (cdp) {
       if (!externalPort) { try { await cdp.send('Browser.close'); } catch (e) { /* ignore */ } }

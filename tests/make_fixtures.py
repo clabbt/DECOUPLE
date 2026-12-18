@@ -2,6 +2,7 @@
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from PIL.PngImagePlugin import PngInfo
+import os
 import random
 
 OUT = Path(__file__).resolve().parent.parent / ".cache" / "e2e" / "fixtures"
@@ -9,9 +10,19 @@ OUT.mkdir(parents=True, exist_ok=True)
 
 
 def font(size, bold=False):
-    for name in (["arialbd.ttf", "segoeuib.ttf"] if bold else ["arial.ttf", "segoeui.ttf"]):
+    names = ["arialbd.ttf", "segoeuib.ttf"] if bold else ["arial.ttf", "segoeui.ttf"]
+    candidates = []
+    font_dir = os.environ.get("DECOUPLE_FONT_DIR")
+    if font_dir:
+        candidates.extend(os.path.join(font_dir, name) for name in names)
+    candidates.extend("C:/Windows/Fonts/" + name for name in names)
+    candidates.append(
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+        else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    )
+    for path in candidates:
         try:
-            return ImageFont.truetype("C:/Windows/Fonts/" + name, size)
+            return ImageFont.truetype(path, size)
         except Exception:
             pass
     return ImageFont.load_default()
@@ -77,7 +88,33 @@ def make_photo():
     img.save(OUT / "photo.jpg", quality=95, exif=exif.tobytes())
 
 
+def make_large():
+    """Large fixture for Worker/responsiveness/cancellation tests (2400x1600)."""
+    w, h = 2400, 1600
+    sw, sh = 600, 400
+    small = Image.new("RGB", (sw, sh))
+    spx = small.load()
+    for y in range(sh):
+        for x in range(sw):
+            spx[x, y] = (int(30 + 150 * x / sw), int(60 + 120 * y / sh), int(170 - 90 * x / sw + 40 * (y % 32) / 32))
+    img = small.resize((w, h), Image.NEAREST)
+    d = ImageDraw.Draw(img)
+    d.rectangle([200, 220, 1100, 660], fill=(240, 196, 64), outline=(26, 26, 58), width=10)
+    d.text((260, 300), "LARGE 2400x1600 / 204817", fill=(26, 26, 58), font=font(72, True))
+    d.ellipse([1500, 800, 2200, 1400], fill=(200, 60, 56), outline=(244, 234, 211), width=12)
+    d.text((1600, 1040), "CONFIDENTIAL", fill=(250, 246, 234), font=font(48, True))
+    img.save(OUT / "large.png", compress_level=1)
+
+
+def make_huge():
+    """Oversized 42 MP fixture to test the import pixel guard (tiny on disk)."""
+    img = Image.new("RGB", (7000, 6000), (200, 120, 60))
+    img.save(OUT / "huge.png", compress_level=1)
+
+
 if __name__ == "__main__":
     make_doc()
     make_photo()
+    make_large()
+    make_huge()
     print("fixtures written to", OUT)
