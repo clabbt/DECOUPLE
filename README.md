@@ -1,4 +1,13 @@
+<div align="right">
+  <b>简体中文</b> | <a href="README.en.md">English</a>
+</div>
+
 # DECOUPLE
+
+[![下载 Windows 版](https://img.shields.io/badge/download-Windows%20x64-blue)](https://github.com/clabbt/DECOUPLE/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+[![离线运行](https://img.shields.io/badge/network-offline-brightgreen)](#边界)
+[![GitHub stars](https://img.shields.io/github/stars/clabbt/DECOUPLE?style=flat&logo=github&label=stars)](https://github.com/clabbt/DECOUPLE/stargazers)
 
 给图片打码的小工具。框出不想让人看到的地方，打上马赛克或遮挡，再叠一层干扰，增加从图片里反推内容的难度。图片只在本地处理，不联网，也不修改原文件。
 
@@ -82,6 +91,10 @@ pnpm run build:win
 - 导出元数据检查更严，格式不对会直接失败，不会写出半张图。
 - 前端拆成几个模块，后面改起来没那么乱。
 - 依赖升级到没有已知漏洞的版本，补了单元测试、端到端测试和发布前检查。
+
+## 支持
+
+如果 DECOUPLE 对你有帮助，欢迎点个 Star，或分享给需要的人。
 
 ## 许可
 
