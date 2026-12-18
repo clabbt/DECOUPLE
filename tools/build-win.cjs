@@ -26,6 +26,12 @@ if (!fs.existsSync(cli)) {
   process.exit(1);
 }
 
+const nodeParts = process.versions.node.split('.').map(Number);
+if (nodeParts[0] < 22 || (nodeParts[0] === 22 && nodeParts[1] < 12)) {
+  console.error('[build-win] 需要 Node.js >= 22.12（当前 ' + process.versions.node + '）：@electron/asar 4 使用 ESM 入口，旧版本会在打包时报 "Named export \'minimatch\' not found"。请升级 Node 后重试。');
+  process.exit(1);
+}
+
 const env = Object.assign({}, process.env);
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.ELECTRON_NO_ATTACH_CONSOLE;
