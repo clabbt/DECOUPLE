@@ -9,15 +9,28 @@
   "private": true,
   "scripts": {
     "start": "electron .",
+    "test": "node tests/core.test.js && node tests/save-policy.test.js && node tests/worker.test.js",
     "test:core": "node tests/core.test.js",
+    "test:save-policy": "node tests/save-policy.test.js",
+    "test:worker": "node tests/worker.test.js",
     "test:e2e": "node tests/e2e.cjs",
     "test:exports": "python tests/verify_exports.py",
     "test:desktop": "node tests/desktop-smoke.cjs",
+    "build:worker": "node tools/build-worker.cjs",
     "build:win": "node tools/build-win.cjs"
   },
   "devDependencies": {
-    "electron": "44.7.0",
-    "electron-builder": "26.18.0"
+    "electron": "44.13.2",
+    "electron-builder": "26.18.1"
+  },
+  "pnpm": {
+    "overrides": {
+      "@electron/asar@3.4.1": "4.3.4",
+      "minimatch@>=7.0.0 <11.0.8": "11.0.17",
+      "tar@<8.0.2": "8.1.9",
+      "semver@>=7.0.0 <7.8.6": "7.8.6",
+      "glob@<=14.0.5": "14.0.9"
+    }
   },
   "build": {
     "appId": "local.decouple.desktop",
