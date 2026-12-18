@@ -67,30 +67,45 @@
 
   function boxBlur(field, w, h, radius) {
     var r = Math.round(radius || 0);
-    if (r <= 0) return field;
-    /* Separable box blur with two buffers: horizontal pass into tmp, vertical pass
-     * back into field. This cuts peak field memory from 3 arrays (raw + tmp + out)
-     * to 2 while producing bit-identical results. */
+    if (r <= 0 || w <= 0 || h <= 0) return field;
+    /* Separable box blur with a sliding window: each pass visits every cell once
+     * instead of once per radius step, so the cost is O(w*h) rather than O(w*h*r).
+     * Two buffers are kept (horizontal result in tmp, vertical result in field).
+     * Running sums are kept in double precision; values differ from the old
+     * per-radius accumulation only at floating-point rounding level. */
     var tmp = new Float32Array(field.length);
-    var x, y, k, sum, count;
+    var x, y, k, sum, count, lo, hi, add, remove;
     for (y = 0; y < h; y++) {
+      var row = y * w;
+      sum = 0;
+      var top = Math.min(r, w - 1);
+      for (k = 0; k <= top; k++) sum += field[row + k];
       for (x = 0; x < w; x++) {
-        sum = 0; count = 0;
-        for (k = -r; k <= r; k++) {
-          var xx = x + k;
-          if (xx >= 0 && xx < w) { sum += field[y * w + xx]; count++; }
+        lo = x - r; if (lo < 0) lo = 0;
+        hi = x + r; if (hi > w - 1) hi = w - 1;
+        tmp[row + x] = sum / (hi - lo + 1);
+        if (x + 1 < w) {
+          add = x + r + 1;
+          if (add < w) sum += field[row + add];
+          remove = x - r;
+          if (remove >= 0) sum -= field[row + remove];
         }
-        tmp[y * w + x] = sum / count;
       }
     }
-    for (y = 0; y < h; y++) {
-      for (x = 0; x < w; x++) {
-        sum = 0; count = 0;
-        for (k = -r; k <= r; k++) {
-          var yy = y + k;
-          if (yy >= 0 && yy < h) { sum += tmp[yy * w + x]; count++; }
+    for (x = 0; x < w; x++) {
+      sum = 0;
+      var topV = Math.min(r, h - 1);
+      for (k = 0; k <= topV; k++) sum += tmp[k * w + x];
+      for (y = 0; y < h; y++) {
+        lo = y - r; if (lo < 0) lo = 0;
+        hi = y + r; if (hi > h - 1) hi = h - 1;
+        field[y * w + x] = sum / (hi - lo + 1);
+        if (y + 1 < h) {
+          add = y + r + 1;
+          if (add < h) sum += tmp[add * w + x];
+          remove = y - r;
+          if (remove >= 0) sum -= tmp[remove * w + x];
         }
-        field[y * w + x] = sum / count;
       }
     }
     return field;
@@ -163,7 +178,7 @@
   }
 
   return {
-    fillHard: fillHard, pixelateRegion: pixelateRegion,
+    fillHard: fillHard, pixelateRegion: pixelateRegion, boxBlur: boxBlur,
     makeInterferenceField: makeInterferenceField, applyInterference: applyInterference
   };
 });

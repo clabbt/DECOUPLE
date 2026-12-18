@@ -737,3 +737,41 @@ test('async pipeline: rejects invalid input like the sync API and does not call 
   await assert.rejects(P.decouplePixelsAsync({ width: 8, height: 8, pixels: new Uint8ClampedArray(4), regions: [], mode: 'hard' }), /size mismatch/);
   await assert.rejects(P.decouplePixelsAsync({ width: 8, height: 8, pixels: new Uint8ClampedArray(256), regions: [], mode: 'bogus' }), /unknown mode/);
 });
+
+/* ---------- O(w*h) box blur ---------- */
+function naiveBoxBlur(source, w, h, r) {
+  const tmp = new Float32Array(source.length);
+  const out = new Float32Array(source.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, count = 0;
+    for (let k = -r; k <= r; k++) {
+      const xx = x + k;
+      if (xx >= 0 && xx < w) { sum += source[y * w + xx]; count++; }
+    }
+    tmp[y * w + x] = sum / count;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, count = 0;
+    for (let k = -r; k <= r; k++) {
+      const yy = y + k;
+      if (yy >= 0 && yy < h) { sum += tmp[yy * w + x]; count++; }
+    }
+    out[y * w + x] = sum / count;
+  }
+  return out;
+}
+
+test('filters: boxBlur sliding window matches naive accumulation within rounding tolerance', () => {
+  const w = 37, h = 23;
+  const rng = R.createRng(20261218);
+  const source = Float32Array.from({ length: w * h }, () => rng.range(-1, 1));
+  for (const r of [1, 2, 5, 12, 64]) {
+    const expected = naiveBoxBlur(source, w, h, r);
+    const got = F.boxBlur(Float32Array.from(source), w, h, r);
+    let maxDiff = 0;
+    for (let i = 0; i < expected.length; i++) maxDiff = Math.max(maxDiff, Math.abs(expected[i] - got[i]));
+    assert.ok(maxDiff < 1e-4, 'radius ' + r + ' max diff ' + maxDiff);
+  }
+  const zero = Float32Array.from(source);
+  assert.equal(F.boxBlur(zero, w, h, 0), zero, 'zero radius must be a no-op');
+});
