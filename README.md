@@ -52,7 +52,7 @@ DECOUPLE 是一个 **Windows 便携版图片马赛克软件**：免安装、全�
 
 - **本地离线**：不发起网络请求，不加载 CDN，不含更新检查与遥测。
 - **原文件只读**：不覆盖、不删除原文件。
-- **内存控制**：导入后只保留一份工作副本（上限 128 MB / 40 MP）。打码时把工作副本复制给后台 Worker；Worker **原地处理**自己那份拷贝——只清零区域像素（只写不读），区域外像素保持原样，该缓冲直接作为结果画布交回，因此处理期最多同时存在主线程副本与 Worker 副本两份全幅像素缓冲（40 MP 约 320 MB），不再分配第三份零填充画布。主线程副本仅在移交成功后清零释放，取消或失败时保持完整，可继续编辑。强化干扰盒式模糊复用 2 个 Float32 场缓冲（原先 3 个，40 MP 全画面下峰值再减少约 160 MB）。重新开始或更换图片会清空全部会话缓冲与离屏缓存。
+- **内存控制**：导入后只保留一份工作副本（上限 128 MB / 40 MP）。打码时把工作副本复制给后台 Worker；Worker **原地处理**自己那份拷贝——只清零区域像素（只写不读），区域外像素保持原样，该缓冲直接作为结果画布交回，因此处理期最多同时存在主线程副本与 Worker 副本两份全幅像素缓冲（40 MP 约 320 MB），不再分配第三份零填充画布。主线程副本仅在移交成功后清零释放，取消或失败时保持完整，可继续编辑。强化干扰盒式模糊改用滑动窗口，复杂度从 O(w·h·r) 降为 O(w·h)，并复用 2 个 Float32 场缓冲（原先 3 个，40 MP 全画面下峰值再减少约 160 MB）；2000×1200 基准下半径 1/3/8 分别约 1.4×/3.0×/6.4× 提速。重新开始或更换图片会清空全部会话缓冲与离屏缓存。
 - **导出清洗**：导出前清理编码附加信息，并要求校验通过、解码尺寸一致后才写盘。
 
 ### 导出元数据白名单
@@ -84,7 +84,7 @@ DECOUPLE 是一个 **Windows 便携版图片马赛克软件**：免安装、全�
 
 ## 从源码构建
 
-需要 Node.js ≥ 22.12（`@electron/asar` 4 的引擎要求）与 pnpm；Windows 构建使用 Electron 44.13.2 + electron-builder 26.18.1。`package.json` 的 `pnpm.overrides` 将 `@electron/asar` 升到 4.3.4，并把构建链中的 `minimatch` / `tar` / `glob` / `semver` 固定到已修复版本，`pnpm audit` 当前为 0 告警（构建工具仅作为 devDependencies，不进入应用包）。
+需要 Node.js ≥ 22.12（`@electron/asar` 4 的引擎要求，已写入 `package.json` 的 `engines.node`，构建脚本在版本过低时直接报错）与 pnpm；Windows 构建使用 Electron 44.13.2 + electron-builder 26.18.1。`package.json` 的 `pnpm.overrides` 将 `@electron/asar` 升到 4.3.4，并把构建链中的 `minimatch` / `tar` / `glob` / `semver` 固定到已修复版本，`pnpm audit` 当前为 0 告警（构建工具仅作为 devDependencies，不进入应用包）。
 
 ```bash
 pnpm install
@@ -99,10 +99,26 @@ pnpm run build:win
 pnpm start
 ```
 
+### 代码签名与发布前检查
+
+默认构建关闭自动签名发现（`CSC_IDENTITY_AUTO_DISCOVERY=false`），因此便携版和 zip 内载荷均未签名，Windows SmartScreen 会提示未知发布者。正式分发前需自备 OV/EV 代码签名证书，并设置环境变量后重新构建：
+
+```bash
+CSC_LINK="path/to/certificate.p12" CSC_KEY_PASSWORD="..." CSC_IDENTITY_AUTO_DISCOVERY=true pnpm run build:win
+```
+
+本仓库不包含证书，也未在 CI 中签名；签名属于发行环节，不影响应用自身的处理与导出正确性。依赖 override 需要在每次升级 `electron-builder` 后复核，发布前运行：
+
+```bash
+npm run preflight          # Node 版本、Worker 包同步、单测、pnpm audit，并打印当前 override 清单
+npm run preflight:full     # 在上述检查后再打包并跑桌面冒烟
+npm run bench:blur         # 盒式模糊半径 1/3/8 的新旧耗时与精度对照
+```
+
 ## 测试
 
 ```bash
-# 核心 / 保存策略 / Worker 包单元测试（Node，36 项）
+# 核心 / 保存策略 / Worker 包单元测试（Node，37 项）
 npm test
 
 # 依赖审计（含构建链 devDependencies；当前 0 告警）
@@ -125,7 +141,7 @@ DECOUPLE_DEV=1 node tests/desktop-smoke.cjs
 DECOUPLE_EXE="path/to/DECOUPLE-1.2.3-portable.exe" node tests/desktop-smoke.cjs
 ```
 
-本地修复版验证结果（2026-12-18）：依赖审计 `pnpm audit` 0 告警；单元测试 36/36 通过（core 26、save-policy 3、worker 7，含原地交接、异步管线逐字节一致性与单调进度）；浏览器 E2E PASS（严格 `file://`，18 张截图、16 个文件，覆盖 Worker 主路径、字形 OffscreenCanvas、取消处理、主线程回退进度 `50→52→58→78→86→90` 与主线程取消、Worker 崩溃与预检回退、纹理/噪点/透明度 0、让出期取消与旧任务竞态、42 MP 超限导入、锁定态重导入、进度条单调）；导出复核 45/45 通过；2400×1600 全画面强化干扰在 Worker 中约 0.32 秒，期间主线程求值延迟最大 3 ms；编辑态拖动选框 8 步只重建底图缓存 0 次、命中 10 次；Worker 与主线程输出逐字节一致。桌面冒烟：开发态（Electron 44.13.2）、`dist/win-unpacked` 与单文件便携版均 PASS（`engine=worker`，PNG 54520 B / JPEG 44732 B，框内读取 0、违规 0，原文件 SHA256 不变）。
+本地修复版验证结果（2026-12-18）：依赖审计 `pnpm audit` 0 告警；单元测试 37/37 通过（core 27、save-policy 3、worker 7，含原地交接、异步管线逐字节一致性、单调进度与滑动窗口模糊精度）；浏览器 E2E PASS（严格 `file://`，18 张截图、16 个文件，覆盖 Worker 主路径、字形 OffscreenCanvas、取消处理、主线程回退进度 `50→52→58→78→86→90` 与主线程取消、Worker 崩溃与预检回退、纹理/噪点/透明度 0、让出期取消与旧任务竞态、42 MP 超限导入、锁定态重导入、进度条单调）；导出复核 45/45 通过；2400×1600 全画面强化干扰在 Worker 中约 0.19 秒，期间主线程求值延迟最大 4 ms；编辑态拖动选框 8 步只重建底图缓存 0 次、命中 10 次；Worker 与主线程输出逐字节一致。盒式模糊基准 `npm run bench:blur`（2000×1200）显示半径 1/3/8 的耗时由 41.9/71.2/140.1 ms 降至 30.0/23.6/21.8 ms（约 1.4×/3.0×/6.4× 提速，最大数值差低于 1e-4）。桌面冒烟：开发态（Electron 44.13.2）、`dist/win-unpacked` 与单文件便携版均 PASS（`engine=worker`，PNG 54520 B / JPEG 44732 B，框内读取 0、违规 0，原文件 SHA256 不变）。
 
 ## 项目结构
 
@@ -135,7 +151,7 @@ assets/               样式、图标、内置示例图、交互模块（app.js 
 js/core/              纯本地图像处理与导出清洗（UMD，可在 Node 中直接测试）；worker-bootstrap.js 为 Worker 入口
 desktop/              Electron 主进程、preload 与保存路径策略
 tests/                核心/保存策略/Worker 单元测试、E2E、像素复核与桌面冒烟
-tools/                图标生成、Worker 包生成、Windows 便携版构建包装
+tools/                图标生成、Worker 包生成、Windows 便携版构建包装、发布前检查与盒式模糊基准
 docs/                 界面截图
 ```
 
