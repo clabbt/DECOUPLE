@@ -206,12 +206,15 @@
     var flags = emptyFlags(), chunks = [], unknown = [], len = b.length;
     var riffEnd = 8 + u32le(b, 4);
     var pos = 12, count = 0;
+    /* RIFF declares the payload length; a file shorter than the declaration is
+     * truncated even if every chunk header we managed to read looked valid. */
+    if (riffEnd > len) flags.truncated = true;
     var limit = Math.min(len, riffEnd);
     while (pos + 8 <= limit) {
       var cc = ascii(b, pos, 4);
       var size = u32le(b, pos + 4);
       var dStart = pos + 8, dEnd = dStart + size;
-      if (dEnd > len) { flags.truncated = true; break; }
+      if (dEnd > limit) { flags.truncated = true; break; }
       count++; chunks.push(cc);
       if (cc === 'VP8 ' || cc === 'VP8L' || cc === 'VP8X' || cc === 'ALPH' || cc === 'ANIM' || cc === 'ANMF') {
         /* structural */
@@ -251,10 +254,23 @@
    * are removed so the encoded export matches DECOUPLE's CLEAN metadata contract. */
   var PNG_KEEP = { IHDR: 1, PLTE: 1, IDAT: 1, IEND: 1, tRNS: 1, sRGB: 1, gAMA: 1, cHRM: 1, pHYs: 1, bKGD: 1, sBIT: 1, cICP: 1, mDCV: 1, cLLI: 1 };
 
+  /* Pre-sized typed-array assembly. Byte-by-byte push into a plain JS array
+   * inflates memory several-fold on multi-megabyte exports and can OOM the
+   * renderer; collecting subarray views and copying once keeps peak memory
+   * close to exactly two copies (input + output). */
+  function assembleBytes(parts, total) {
+    var out = new Uint8Array(total), off = 0;
+    for (var i = 0; i < parts.length; i++) {
+      out.set(parts[i], off);
+      off += parts[i].length;
+    }
+    return out;
+  }
+
   function sanitizePNG(b) {
     var len = b.length;
     if (len < 8) return b;
-    var out = [137, 80, 78, 71, 13, 10, 26, 10];
+    var parts = [b.subarray(0, 8)], total = 8;
     var pos = 8, foundIEND = false;
     while (pos + 8 <= len) {
       var clen = u32be(b, pos);
@@ -262,34 +278,34 @@
       var chunkEnd = pos + 8 + clen + 4;
       if (chunkEnd > len) return b;
       if (PNG_KEEP[type]) {
-        for (var k = pos; k < chunkEnd; k++) out.push(b[k]);
+        parts.push(b.subarray(pos, chunkEnd));
+        total += chunkEnd - pos;
       }
       pos = chunkEnd;
       if (type === 'IEND') { foundIEND = true; break; }
     }
     if (!foundIEND) return b;
-    return new Uint8Array(out);
+    return assembleBytes(parts, total);
   }
 
   function sanitizeJPEG(b) {
     var len = b.length;
     if (len < 4 || b[0] !== 0xFF || b[1] !== 0xD8) return b;
-    var out = [0xFF, 0xD8];
+    var parts = [b.subarray(0, 2)], total = 2;
     var pos = 2, ok = false;
     while (pos < len) {
       if (b[pos] !== 0xFF) return b;
       while (pos < len && b[pos] === 0xFF) pos++;
       if (pos >= len) return b;
       var marker = b[pos++];
-      if (marker === 0xD9) { out.push(0xFF, 0xD9); ok = true; break; }
-      if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { out.push(0xFF, marker); continue; }
+      if (marker === 0xD9) { parts.push(b.subarray(pos - 2, pos)); total += 2; ok = true; break; }
+      if (marker === 0x01 || (marker >= 0xD0 && marker <= 0xD7)) { parts.push(b.subarray(pos - 2, pos)); total += 2; continue; }
       if (pos + 2 > len) return b;
       var segLen = u16be(b, pos);
       if (segLen < 2 || pos + segLen > len) return b;
       var dStart = pos + 2, dEnd = pos + segLen;
       if (marker === 0xDA) {
-        out.push(0xFF, 0xDA);
-        for (var k = pos; k < dEnd; k++) out.push(b[k]);
+        parts.push(b.subarray(pos - 2, dEnd)); total += dEnd - (pos - 2);
         var p = dEnd, found = -1;
         while (p + 1 < len) {
           if (b[p] === 0xFF) {
@@ -302,7 +318,7 @@
           p++;
         }
         if (found < 0) return b;
-        for (var q = dEnd; q < found; q++) out.push(b[q]);
+        parts.push(b.subarray(dEnd, found)); total += found - dEnd;
         ok = true;
         break;
       }
@@ -311,14 +327,11 @@
       else if (marker >= 0xE0 && marker <= 0xEF) {
         keep = marker === 0xE0 && startsWithBytes(b, dStart, dEnd, 'JFIF\0');
       }
-      if (keep) {
-        out.push(0xFF, marker);
-        for (var k2 = pos; k2 < dEnd; k2++) out.push(b[k2]);
-      }
+      if (keep) { parts.push(b.subarray(pos - 2, dEnd)); total += dEnd - (pos - 2); }
       pos = dEnd;
     }
     if (!ok) return b;
-    return new Uint8Array(out);
+    return assembleBytes(parts, total);
   }
 
   function sanitizeWEBP(b) {

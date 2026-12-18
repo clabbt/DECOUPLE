@@ -15,6 +15,10 @@
   }
 
   function clampRect(r, width, height) {
+    /* A rectangle with non-positive width/height is invalid input, NOT a flipped
+     * rectangle. Returning a zero-area rect here prevents negative-size inputs
+     * from being silently mirrored into a shifted, plausible-looking region. */
+    if (!r || !(r.w > 0) || !(r.h > 0)) return { x: 0, y: 0, w: 0, h: 0 };
     var n = normalizeRect(r);
     var x0 = clamp(n.x, 0, width), y0 = clamp(n.y, 0, height);
     var x1 = clamp(n.x + n.w, 0, width), y1 = clamp(n.y + n.h, 0, height);
