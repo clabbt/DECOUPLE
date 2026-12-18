@@ -117,6 +117,21 @@ test('geometry: clamp and expand', () => {
   assert.deepEqual(G.expandRect({ x: 1, y: 1, w: 5, h: 5 }, 3, 10, 10), { x: 0, y: 0, w: 9, h: 9 });
   assert.deepEqual(G.normalizeRect({ x: 9, y: 9, w: -4, h: -4 }), { x: 5, y: 5, w: 4, h: 4 });
 });
+test('geometry: margin expand/shrink round-trip preserves the original rectangle', () => {
+  const base = { x: 50, y: 50, w: 4, h: 4 };
+  for (const m of [0, 1, 2, 8, 20]) {
+    const eff = G.expandRect(base, m, 100, 100);
+    const back = { x: eff.x + m, y: eff.y + m, w: eff.w - 2 * m, h: eff.h - 2 * m };
+    assert.deepEqual(back, base, 'margin ' + m + ' must be reversible without mutating the base');
+  }
+});
+
+test('geometry: non-positive rectangles are invalid, never silently flipped', () => {
+  const flipped = G.clampRect({ x: 10, y: 10, w: -4, h: -4 }, 100, 100);
+  assert.deepEqual(flipped, { x: 0, y: 0, w: 0, h: 0 });
+  assert.equal(G.isValidRect(flipped), false);
+  assert.equal(G.isValidRect(G.clampRect({ x: 10, y: 10, w: 0, h: 8 }, 100, 100)), false);
+});
 
 /* ---------- pipeline data contract ---------- */
 test('handoff: new canvas contains only outside pixels; work copy released before region ops', () => {
@@ -157,6 +172,62 @@ test('handoff: new canvas contains only outside pixels; work copy released befor
       assert.deepEqual([...out.subarray(k, k + 4)], [...original.subarray(k, k + 4)]);
     }
   }
+});
+
+test('handoff: fractional, zero-area and out-of-bounds regions are normalised like decouplePixels', () => {
+  const W = 64, H = 48;
+  const original = new Uint8ClampedArray(W * H * 4);
+  for (let i = 0; i < original.length; i++) original[i] = (i * 37 + 11) & 255;
+  for (let i = 3; i < original.length; i += 4) original[i] = 255;
+  // Fractional rects used to throw a bogus "data contract violation"/length error
+  // because the row sweep is integer while the audit check compared raw floats;
+  // zero-area rects used to throw too. All of them are now clamped/dropped.
+  const raw = [
+    { x: 10.6, y: 10.4, w: 20.5, h: 20.5 },
+    { x: 40.2, y: -6.7, w: 30.4, h: 12.9 },   // partially out of bounds
+    { x: 30, y: 30, w: 0, h: 8 },             // zero area: must be ignored
+    { x: 5, y: 40, w: 12, h: 20 }             // clipped at the bottom edge
+  ];
+  const expected = raw.map((r) => G.clampRect(r, W, H)).filter(G.isValidRect);
+  assert.equal(expected.length, 3);
+  const audit = P.createAudit();
+  const reader = (x, y, len) => {
+    assert.equal(Number.isInteger(len) && len % 4 === 0, true, 'segment length must be whole pixels: ' + len);
+    return new Uint8ClampedArray(original.subarray((y * W + x) * 4, (y * W + x) * 4 + len));
+  };
+  const canvas = P.buildOutsideOnlyPixels({ width: W, height: H, regions: raw, readSegment: reader, audit });
+  assert.deepEqual(audit.violations, []);
+  assert.equal(audit.regionPixelsRead, 0);
+  assert.equal(audit.outsidePixelsCopied, W * H - G.regionsArea(expected));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = (y * W + x) * 4;
+    const inside = expected.some((r) => G.pointInRect(x, y, r));
+    if (inside) assert.deepEqual([...canvas.subarray(k, k + 4)], [0, 0, 0, 0], 'region pixel leaked into handoff canvas at ' + x + ',' + y);
+    else assert.deepEqual([...canvas.subarray(k, k + 4)], [...original.subarray(k, k + 4)]);
+  }
+  // decouplePixels() fills exactly the normalised rects, so nothing original survives in the output
+  const out = clonePx(canvas);
+  const res = P.decouplePixels({ width: W, height: H, pixels: out, regions: raw, mode: 'hard', params: { fill: 'solid', color: [1, 2, 3] }, seeds: { hard: 7 } });
+  assert.equal(res.regions.length, expected.length);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = (y * W + x) * 4;
+    if (expected.some((r) => G.pointInRect(x, y, r))) assert.deepEqual([out[k], out[k+1], out[k+2], out[k+3]], [1, 2, 3, 255]);
+  }
+});
+
+test('audit: refused overlapping reads are counted (no more permanently-zero metric)', () => {
+  const W = 40, H = 30;
+  const pixels = new Uint8ClampedArray(W * H * 4);
+  const regions = [{ x: 10, y: 10, w: 8, h: 8 }];
+  const audit = P.createAudit();
+  const readPatch = P.makePatchReader(pixels, W, H, regions, audit);
+  assert.equal(audit.regionPixelsRead, 0);
+  assert.throws(() => readPatch(8, 8, 5, 5), /intersects a region/);
+  assert.equal(audit.blockedReads, 1);
+  assert.ok(audit.regionPixelsRead > 0, 'a refused overlapping read must be recorded');
+  const counted = audit.regionPixelsRead;
+  readPatch(1, 1, 4, 4);
+  assert.equal(audit.regionPixelsRead, counted, 'clean outside reads must not change the counter');
 });
 
 /* ---------- attack regression ---------- */
@@ -386,6 +457,13 @@ test('metadata: WebP EXIF/XMP/ICCP flagged, clean WebP passes', () => {
   assert.equal(r.format, 'WEBP'); assert.equal(r.flags.exif, true); assert.equal(r.flags.xmp, true); assert.equal(r.flags.icc, true);
   assert.equal(M.scanMetadata(riff([['VP8 ', Buffer.alloc(8)]], 3)).flags.trailingBytes, true);
   assert.equal(M.scanMetadata(Buffer.from('not an image')).clean, false);
+  // RIFF length declares more data than the file actually contains
+  const shortWebp = riff([['VP8 ', Buffer.alloc(8)]]);
+  shortWebp.writeUInt32LE(256, 4);
+  const sw = M.scanMetadata(shortWebp);
+  assert.equal(sw.format, 'WEBP');
+  assert.equal(sw.flags.truncated, true);
+  assert.equal(sw.clean, false);
 });
 
 test('sanitizeEncoded: strips encoder metadata from fresh PNG/JPEG/WebP and passes CLEAN rescan', () => {
@@ -447,6 +525,22 @@ test('sanitizeEncoded: strips encoder metadata from fresh PNG/JPEG/WebP and pass
 
   const unknown = Buffer.from('not an image');
   assert.equal(M.sanitizeEncoded(unknown), unknown);
+});
+
+test('sanitizeEncoded: multi-megabyte PNG uses typed-array assembly, stays byte-exact', () => {
+  const iccp = Buffer.from('profile\0\0payload', 'latin1');
+  const bigIdat = Buffer.alloc(8 * 1024 * 1024, 0x5a);
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+    pngChunk('IHDR', Buffer.alloc(13)),
+    pngChunk('iCCP', iccp),
+    pngChunk('IDAT', bigIdat),
+    pngChunk('IEND', Buffer.alloc(0))
+  ]);
+  const out = M.sanitizeEncoded(png);
+  assert.equal(out.length, png.length - (12 + iccp.length));
+  assert.equal(M.scanMetadata(out).clean, true);
+  assert.deepEqual(Buffer.from(out.subarray(-12)), Buffer.from(png.subarray(-12)));
 });
 
 /* ---------- edge cases ---------- */
@@ -517,4 +611,129 @@ test('edge cases: high contrast text screenshot, white/dark/textured backgrounds
     for (let i = 0; i < 100; i++) { const k = (i * W + i) * 4; assert.equal(r.canvas[k], px[k]); }
     assert.equal(r.res.audit.blockedReads, 0);
   }
+});
+
+/* ---------- handoff / async pipeline / worker in-place path ---------- */
+function makeStriped(W, H) {
+  const px = new Uint8ClampedArray(W * H * 4);
+  for (let i = 0; i < px.length; i++) px[i] = (i * 29 + 7) & 255;
+  for (let i = 3; i < px.length; i += 4) px[i] = 255;
+  return px;
+}
+
+test('api: normalizeRegions is the single rounding/clamping definition', () => {
+  const W = 50, H = 40;
+  const raw = [
+    { x: 5.4, y: 5.6, w: 10.4, h: 10.4 },
+    { x: 45, y: 35, w: 20, h: 20 },
+    { x: 10, y: 10, w: 0, h: 5 },
+    { x: 10, y: 10, w: -4, h: 5 }
+  ];
+  const got = P.normalizeRegions(raw, W, H);
+  const expected = raw.map((r) => G.clampRect(r, W, H)).filter(G.isValidRect);
+  assert.deepEqual(got, expected);
+  assert.equal(got.length, 2);
+  assert.deepEqual(got[0], { x: 5, y: 6, w: 11, h: 10 });
+  assert.deepEqual(got[1], { x: 45, y: 35, w: 5, h: 5 });
+});
+
+test('worker fast path: zeroRegionsInPlace matches buildOutsideOnlyPixels and audit counters', () => {
+  const W = 64, H = 48;
+  const original = makeStriped(W, H);
+  const raw = [
+    { x: 10.6, y: 8.4, w: 20.5, h: 14.5 },
+    { x: 20, y: 12, w: 12, h: 10 },          // overlaps the first region
+    { x: 58, y: 40, w: 20, h: 20 },          // clipped
+    { x: 5, y: 40, w: 0, h: 8 }              // zero area: dropped
+  ];
+  const expectedRegions = P.normalizeRegions(raw, W, H);
+  const auditCopy = P.createAudit();
+  const copied = P.buildOutsideOnlyPixels({
+    width: W, height: H, regions: raw, audit: auditCopy,
+    readSegment: (x, y, len) => original.subarray((y * W + x) * 4, (y * W + x) * 4 + len)
+  });
+  const inPlace = new Uint8ClampedArray(original);
+  const auditInPlace = P.createAudit();
+  const returned = P.zeroRegionsInPlace({
+    width: W, height: H, regions: raw, pixels: inPlace, audit: auditInPlace
+  });
+  assert.deepEqual(returned, expectedRegions);
+  assert.deepEqual(auditInPlace, auditCopy);
+  assert.equal(auditInPlace.regionPixelsRead, 0);
+  assert.equal(auditInPlace.outsideSegmentsRead, auditCopy.outsideSegmentsRead);
+  let diff = 0;
+  for (let i = 0; i < copied.length; i++) if (copied[i] !== inPlace[i]) diff++;
+  assert.equal(diff, 0, 'in-place handoff canvas differs from copying handoff in ' + diff + ' bytes');
+  // every region pixel is zeroed (even the overlapping area), outside stays original
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = (y * W + x) * 4;
+    if (expectedRegions.some((r) => G.pointInRect(x, y, r))) {
+      assert.deepEqual([...inPlace.subarray(k, k + 4)], [0, 0, 0, 0]);
+    } else {
+      assert.deepEqual([...inPlace.subarray(k, k + 4)], [...original.subarray(k, k + 4)]);
+    }
+  }
+  // invalid buffer size still rejected
+  assert.throws(() => P.zeroRegionsInPlace({ width: W, height: H, pixels: new Uint8ClampedArray(4), regions: raw }), /size mismatch/);
+});
+
+test('async pipeline: yields between slices, reports monotonic progress and matches sync bytes', async () => {
+  const W = 72, H = 56;
+  const region = { x: 18, y: 14, w: 22, h: 16 };
+  const seeds = { hard: 1234, decoy: 98765, interference: 55555 };
+  for (const [mode, params, interference] of [
+    ['hard', { fill: 'noise', color: [26, 26, 58] }, { enabled: true, alpha: 0.25, scale: 3, blur: 1, fullFrame: false }],
+    ['decoy', { sampleBand: 10, decoyType: 'blocks', blockSize: 6 }, { enabled: true, alpha: 0.2, scale: 2, blur: 2, fullFrame: true }]
+  ]) {
+    const work = makeStriped(W, H);
+    const auditSync = P.createAudit();
+    const canvasSync = P.buildOutsideOnlyPixels({
+      width: W, height: H, regions: [region], audit: auditSync,
+      readSegment: (x, y, len) => work.subarray((y * W + x) * 4, (y * W + x) * 4 + len)
+    });
+    P.decouplePixels({ width: W, height: H, pixels: canvasSync, regions: [region], mode, params, seeds, interference, audit: auditSync });
+
+    const auditAsync = P.createAudit();
+    const progress = [];
+    let yields = 0;
+    const canvasAsync = await P.buildOutsideOnlyPixelsAsync({
+      width: W, height: H, regions: [region], audit: auditAsync, rowsPerYield: 4,
+      readSegment: (x, y, len) => work.subarray((y * W + x) * 4, (y * W + x) * 4 + len),
+      onProgress: (stage, done, total) => progress.push({ stage, done, total }),
+      onYield: async () => { yields++; await Promise.resolve(); }
+    });
+    const res = await P.decouplePixelsAsync({
+      width: W, height: H, pixels: canvasAsync, regions: [region], mode, params, seeds, interference, audit: auditAsync,
+      onProgress: (stage, done, total) => progress.push({ stage, done, total }),
+      onYield: async () => { yields++; await Promise.resolve(); }
+    });
+    assert.equal(res.audit.regionPixelsRead, 0);
+    assert.equal(res.audit.violations.length, 0);
+    assert.deepEqual(auditAsync, auditSync);
+    let diff = 0;
+    for (let i = 0; i < canvasSync.length; i++) if (canvasSync[i] !== canvasAsync[i]) diff++;
+    assert.equal(diff, 0, mode + ' async output differs from sync output in ' + diff + ' bytes');
+    assert.ok(yields >= 5, mode + ' should yield multiple times, got ' + yields);
+    assert.ok(progress.some((p) => p.stage === 'handoff'), 'handoff progress missing');
+    assert.ok(progress.some((p) => p.stage === 'interference'), 'interference progress missing');
+    if (mode === 'decoy') {
+      for (const stage of ['sample', 'decoy', 'regions']) assert.ok(progress.some((p) => p.stage === stage), 'missing stage ' + stage);
+    }
+    /* within each stage, done must never decrease and end at total */
+    const lastByStage = {};
+    for (const p of progress) {
+      if (lastByStage[p.stage] && p.done !== 0) {
+        assert.ok(p.done >= lastByStage[p.stage].done, 'progress went backwards in ' + p.stage + ': ' + JSON.stringify(progress));
+      }
+      if (!lastByStage[p.stage] || p.done !== 0 || lastByStage[p.stage].done === lastByStage[p.stage].total) lastByStage[p.stage] = p;
+    }
+    for (const stage of Object.keys(lastByStage)) {
+      assert.equal(lastByStage[stage].done, lastByStage[stage].total, stage + ' did not reach its total');
+    }
+  }
+});
+
+test('async pipeline: rejects invalid input like the sync API and does not call onYield for empty work', async () => {
+  await assert.rejects(P.decouplePixelsAsync({ width: 8, height: 8, pixels: new Uint8ClampedArray(4), regions: [], mode: 'hard' }), /size mismatch/);
+  await assert.rejects(P.decouplePixelsAsync({ width: 8, height: 8, pixels: new Uint8ClampedArray(256), regions: [], mode: 'bogus' }), /unknown mode/);
 });

@@ -12,6 +12,17 @@
   function clamp255(v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
   function lum(r, g, b) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
 
+  /* The interference field evaluates two sine waves per pixel. On a 4K frame
+   * that is ~16M Math.sin calls on the UI thread. A shared 8192-entry lookup
+   * table keeps the same waveform (phase quantised to ~0.044 degrees) while
+   * removing almost all of that cost. */
+  var SIN_BITS = 13, SIN_SIZE = 1 << SIN_BITS, SIN_MASK = SIN_SIZE - 1;
+  var SIN_TABLE = new Float32Array(SIN_SIZE);
+  for (var si = 0; si < SIN_SIZE; si++) SIN_TABLE[si] = Math.sin(si * Math.PI * 2 / SIN_SIZE);
+  function fastSin(x) {
+    return SIN_TABLE[Math.round(x * (SIN_SIZE / (Math.PI * 2))) & SIN_MASK];
+  }
+
   function fillHard(data, width, height, rect, params, rng) {
     params = params || {};
     var solid = params.fill !== 'noise';
@@ -57,7 +68,10 @@
   function boxBlur(field, w, h, radius) {
     var r = Math.round(radius || 0);
     if (r <= 0) return field;
-    var tmp = new Float32Array(field.length), out = new Float32Array(field.length);
+    /* Separable box blur with two buffers: horizontal pass into tmp, vertical pass
+     * back into field. This cuts peak field memory from 3 arrays (raw + tmp + out)
+     * to 2 while producing bit-identical results. */
+    var tmp = new Float32Array(field.length);
     var x, y, k, sum, count;
     for (y = 0; y < h; y++) {
       for (x = 0; x < w; x++) {
@@ -76,10 +90,10 @@
           var yy = y + k;
           if (yy >= 0 && yy < h) { sum += tmp[yy * w + x]; count++; }
         }
-        out[y * w + x] = sum / count;
+        field[y * w + x] = sum / count;
       }
     }
-    return out;
+    return field;
   }
 
   function makeInterferenceField(w, h, params, rng) {
@@ -100,8 +114,8 @@
     var w1 = 2 * Math.PI / lambda1, w2 = 2 * Math.PI / lambda2;
     for (var y = 0; y < h; y++) {
       for (var x = 0; x < w; x++) {
-        var wave1 = Math.sin((x * cos1 + y * sin1) * w1 + phase1);
-        var wave2 = Math.sin((x * cos2 + y * sin2) * w2 + phase2);
+        var wave1 = fastSin((x * cos1 + y * sin1) * w1 + phase1);
+        var wave2 = fastSin((x * cos2 + y * sin2) * w2 + phase2);
         var fx = x / cell, fy = y / cell;
         var ix = Math.floor(fx), iy = Math.floor(fy);
         var tx = fx - ix, ty = fy - iy;
