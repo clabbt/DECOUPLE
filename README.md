@@ -5,6 +5,7 @@
 # DECOUPLE
 
 [![下载 Windows 版](https://img.shields.io/badge/download-Windows%20x64-blue)](https://github.com/clabbt/DECOUPLE/releases/latest)
+[![官网](https://img.shields.io/badge/website-clabbt.github.io%2FDECOUPLE-e6392e)](https://clabbt.github.io/DECOUPLE/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![离线运行](https://img.shields.io/badge/network-offline-brightgreen)](#边界)
 [![GitHub stars](https://img.shields.io/github/stars/clabbt/DECOUPLE?style=flat&logo=github&label=stars)](https://github.com/clabbt/DECOUPLE/stargazers)
@@ -29,9 +30,15 @@ Windows 便携版，解压或双击即可使用。
 | --- | --- |
 | ![强化干扰](docs/interference-ui.png) | ![全画面干扰](docs/interference-full.png) |
 
+## 适合用来做什么
+
+- 发截图、表单、票据或文档前，遮住姓名、证件号、手机号、地址、签名等不想公开的信息。
+- 分享聊天记录、后台截图、工单片段前，把不该外传的部分框掉。
+- 不想只糊一块，就再叠一层强化干扰，降低被他人或 AI 从图片本身反推内容的可能。
+
 ## 下载与运行
 
-从 Releases 下载 Windows x64 版本：
+从 [Releases](https://github.com/clabbt/DECOUPLE/releases/latest) 下载 Windows x64 版本，也可以打开[官网](https://clabbt.github.io/DECOUPLE/)查看介绍和下载入口：
 
 - 单文件 exe：双击运行。首次会自解压到临时目录，之后启动更快。
 - zip 版：解压后运行 `DECOUPLE.exe`。

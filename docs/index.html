@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DECOUPLE — Local image redaction for Windows</title>
+<meta name="description" content="DECOUPLE is a free, open-source, local image redaction tool for Windows. Cover, smart mosaic, and reinforced interference make hidden contents harder for people and AI to recover. Offline, portable, MIT.">
+<meta name="keywords" content="DECOUPLE, image redaction, image privacy, redact image, mosaic tool, pixelate image, redact screenshot, AI privacy, offline image editor, Windows portable app, 图片打码, 图片脱敏, 马赛克工具, 本地离线">
+<meta name="theme-color" content="#f4ead3">
+<link rel="canonical" href="https://clabbt.github.io/DECOUPLE/">
+<link rel="icon" type="image/png" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DECOUPLE">
+<meta property="og:title" content="DECOUPLE — Local image redaction for Windows">
+<meta property="og:description" content="Cover, smart mosaic, and reinforced interference — entirely offline. Make the hidden parts of an image harder for people and AI to recover.">
+<meta property="og:url" content="https://clabbt.github.io/DECOUPLE/">
+<meta property="og:image" content="https://clabbt.github.io/DECOUPLE/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DECOUPLE — local image redaction for Windows">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DECOUPLE — Local image redaction for Windows">
+<meta name="twitter:description" content="Cover, smart mosaic, and reinforced interference — offline, portable, free. Keep hidden contents harder for people and AI to recover.">
+<meta name="twitter:image" content="https://clabbt.github.io/DECOUPLE/og-cover.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "DECOUPLE",
+  "operatingSystem": "Windows 10, Windows 11",
+  "applicationCategory": "SecurityApplication",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "license": "https://opensource.org/licenses/MIT",
+  "downloadUrl": "https://github.com/clabbt/DECOUPLE/releases/latest",
+  "codeRepository": "https://github.com/clabbt/DECOUPLE",
+  "url": "https://clabbt.github.io/DECOUPLE/",
+  "screenshot": "https://clabbt.github.io/DECOUPLE/screenshot.png",
+  "description": "Free, open-source, local image redaction tool for Windows. Cover, smart mosaic, and reinforced interference help keep hidden contents from being recovered by people and AI. Offline, portable, MIT licensed."
+}
+</script>
+<style>
+:root {
+  --paper: #f4ead3;
+  --paper-2: #ede0c4;
+  --paper-3: #fbf5e7;
+  --ink: #171a33;
+  --ink-soft: #3f425e;
+  --red: #df3b2f;
+  --red-soft: #f6cfc7;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  --serif: Georgia, "Times New Roman", "Songti SC", SimSun, serif;
+  --sans: "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background-color: var(--paper);
+  background-image: radial-gradient(rgba(23, 26, 51, .09) 1px, transparent 1px);
+  background-size: 18px 18px;
+  font-family: var(--sans);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; }
+img { max-width: 100%; }
+.wrap { width: min(1180px, calc(100% - 44px)); margin: 0 auto; }
+::selection { background: var(--red); color: #fff8eb; }
+
+.topline { background: var(--ink); color: var(--paper); font: 700 11px/1.4 var(--mono); letter-spacing: .13em; text-transform: uppercase; padding: 9px 0; }
+.topline .wrap { display: flex; justify-content: space-between; gap: 6px 24px; flex-wrap: wrap; }
+.topline .hot { color: #ff6f61; }
+
+.site-header { position: sticky; top: 0; z-index: 30; background: rgba(244, 234, 211, .96); border-bottom: 2px solid var(--ink); }
+.nav { display: flex; align-items: center; gap: 24px; padding: 13px 0; }
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; flex: none; }
+.brand img { width: 38px; height: 38px; border: 2px solid var(--ink); background: var(--paper); display: block; }
+.brand-word { font: 900 21px/1 var(--sans); letter-spacing: .04em; }
+.brand-tag { font: 700 9px/1 var(--mono); letter-spacing: .12em; color: var(--ink-soft); border: 1.5px solid var(--ink); padding: 4px 5px; }
+.nav-links { display: flex; gap: 22px; margin-left: auto; }
+.nav-links a { font: 700 11px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; text-decoration: none; border-bottom: 2px solid transparent; padding: 4px 0; }
+.nav-links a:hover { border-bottom-color: var(--red); color: var(--red); }
+.lang-switch { display: flex; flex: none; border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); background: var(--paper); }
+.lang-switch button { appearance: none; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: 700 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 8px 9px; cursor: pointer; }
+.lang-switch button + button { border-left: 2px solid var(--ink); }
+.lang-switch button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.lang-switch button:focus-visible, a:focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
+
+section { scroll-margin-top: 78px; }
+.hero { padding: 62px 0 34px; }
+.eyebrow { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; color: var(--red); font: 700 12px/1.4 var(--mono); letter-spacing: .15em; text-transform: uppercase; }
+.eyebrow::before { content: ""; width: 36px; height: 3px; background: var(--red); flex: none; }
+h1 { font-family: var(--serif); font-weight: 700; font-size: clamp(43px, 6.8vw, 86px); line-height: .99; letter-spacing: -.025em; margin: 0 0 26px; max-width: 980px; }
+h1 em { font-style: normal; color: var(--red); text-decoration: underline; text-decoration-thickness: .075em; text-underline-offset: .1em; }
+.lead { max-width: 770px; margin: 0 0 30px; color: var(--ink-soft); font-size: clamp(17px, 1.75vw, 21px); line-height: 1.55; }
+.cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 20px; border: 2px solid var(--ink); background: var(--paper-3); color: var(--ink); box-shadow: 4px 4px 0 var(--ink); text-decoration: none; font: 700 13px/1.2 var(--mono); letter-spacing: .04em; transition: transform .12s ease, box-shadow .12s ease; }
+.btn:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); }
+.btn.primary { background: var(--red); color: #fff8eb; }
+.btn.ghost { background: transparent; }
+.btn.small { padding: 11px 15px; font-size: 12px; box-shadow: 3px 3px 0 var(--ink); }
+.meta-line { margin: 19px 0 0; color: var(--ink-soft); font: 700 10.5px/1.5 var(--mono); letter-spacing: .075em; text-transform: uppercase; }
+.hero-shot { margin: 44px 0 0; border: 2px solid var(--ink); background: var(--paper-3); box-shadow: 10px 10px 0 var(--ink); }
+.hero-shot img { display: block; width: 100%; height: auto; }
+.hero-shot figcaption { display: flex; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; padding: 12px 16px; border-top: 2px solid var(--ink); font: 700 10.5px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+
+.section { padding: 62px 0; border-top: 2px solid var(--ink); }
+.section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 30px; flex-wrap: wrap; margin-bottom: 26px; }
+.kicker { margin: 0 0 9px; color: var(--red); font: 700 11px/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+h2 { margin: 0; font-family: var(--serif); font-weight: 700; font-size: clamp(31px, 4.2vw, 49px); line-height: 1.04; letter-spacing: -.02em; }
+.section-note { margin: 8px 0 0; max-width: 460px; color: var(--ink-soft); font-size: 15px; }
+.index-tag { font: 700 11px/1.4 var(--mono); letter-spacing: .12em; color: var(--ink-soft); white-space: nowrap; }
+
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.card { display: flex; flex-direction: column; min-height: 232px; padding: 22px 20px; border: 2px solid var(--ink); background: var(--paper-3); box-shadow: 5px 5px 0 var(--ink); }
+.card:nth-child(2) { background: var(--paper-2); }
+.card:nth-child(3) { background: var(--red-soft); }
+.card-no { color: var(--red); font: 700 11px/1 var(--mono); letter-spacing: .1em; margin-bottom: 28px; }
+.card h3 { margin: 0 0 9px; font-size: 20px; line-height: 1.15; letter-spacing: -.01em; }
+.card p { margin: 0; color: var(--ink-soft); font-size: 13.5px; line-height: 1.55; }
+.card .tag { margin-top: auto; padding-top: 18px; color: var(--ink); font: 700 10px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+
+.duo { display: grid; grid-template-columns: 1.05fr .95fr; gap: 18px; }
+.shot-card { margin: 0; border: 2px solid var(--ink); background: var(--paper-3); box-shadow: 6px 6px 0 var(--ink); }
+.shot-card img { display: block; width: 100%; height: auto; }
+.shot-card figcaption { padding: 12px 15px; border-top: 2px solid var(--ink); font: 700 10.5px/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+
+.band { margin: 0; padding: 34px 32px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); box-shadow: 9px 9px 0 var(--red); display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; }
+.band .num { color: #ff6f61; font: 700 48px/.95 var(--serif); letter-spacing: -.03em; }
+.band h3 { margin: 12px 0 6px; font-size: 18px; }
+.band p { margin: 0; color: rgba(244, 234, 211, .78); font-size: 13.5px; line-height: 1.55; }
+
+.uses { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+.use { display: flex; gap: 14px; align-items: flex-start; padding: 18px 20px; border: 2px solid var(--ink); background: var(--paper-3); }
+.use-mark { color: var(--red); font: 700 16px/1.2 var(--mono); flex: none; margin-top: 1px; }
+.use h3 { margin: 0 0 4px; font-size: 16.5px; line-height: 1.25; }
+.use p { margin: 0; color: var(--ink-soft); font-size: 13.5px; line-height: 1.5; }
+
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; counter-reset: step; }
+.step { padding: 18px 16px 20px; border: 2px solid var(--ink); background: var(--paper); box-shadow: 4px 4px 0 var(--ink); }
+.step::before { counter-increment: step; content: "0" counter(step); display: block; color: var(--red); font: 700 11px/1 var(--mono); letter-spacing: .1em; margin-bottom: 18px; }
+.step h3 { margin: 0 0 6px; font-size: 15.5px; line-height: 1.25; }
+.step p { margin: 0; color: var(--ink-soft); font-size: 12.5px; line-height: 1.5; }
+
+.download { display: grid; grid-template-columns: 1.18fr .82fr; gap: 28px 36px; align-items: center; padding: 34px; border: 2px solid var(--ink); background: var(--paper-3); box-shadow: 11px 11px 0 var(--ink); }
+.download h2 { font-size: clamp(30px, 4vw, 46px); }
+.download p.copy { margin: 15px 0 23px; max-width: 560px; color: var(--ink-soft); font-size: 15.5px; line-height: 1.55; }
+.download-side { border-left: 2px solid var(--ink); padding-left: 27px; }
+.download-side h3 { margin: 0 0 11px; font: 700 11px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--red); }
+.download-side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.download-side li { position: relative; padding-left: 16px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+.download-side li::before { content: ""; position: absolute; left: 0; top: .52em; width: 7px; height: 7px; background: var(--red); }
+.link-row { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 17px; }
+.link-row a { font: 700 11px/1.5 var(--mono); letter-spacing: .05em; text-underline-offset: 3px; color: var(--ink); }
+.link-row a:hover { color: var(--red); }
+
+.boundaries { margin-top: 18px; padding: 20px 22px; border: 2px dashed var(--ink); background: rgba(251, 245, 231, .55); }
+.boundaries h3 { margin: 0 0 8px; font: 700 11px/1.4 var(--mono); letter-spacing: .11em; text-transform: uppercase; }
+.boundaries ul { margin: 0; padding-left: 18px; color: var(--ink-soft); font-size: 12.5px; line-height: 1.65; }
+.boundaries li + li { margin-top: 3px; }
+
+.site-footer { border-top: 2px solid var(--ink); padding: 26px 0 34px; }
+.site-footer .wrap { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px 26px; flex-wrap: wrap; }
+.footer-brand { font: 900 15px/1.2 var(--sans); letter-spacing: .04em; }
+.footer-note { margin: 7px 0 0; max-width: 620px; color: var(--ink-soft); font-size: 12px; line-height: 1.55; }
+.footer-links { display: flex; flex-wrap: wrap; gap: 8px 18px; font: 700 10.5px/1.5 var(--mono); letter-spacing: .05em; }
+.footer-links a { text-underline-offset: 3px; }
+.footer-links a:hover { color: var(--red); }
+
+@media (max-width: 980px) {
+  .cards { grid-template-columns: repeat(2, 1fr); }
+  .steps { grid-template-columns: repeat(3, 1fr); }
+  .download { grid-template-columns: 1fr; }
+  .download-side { border-left: 0; border-top: 2px solid var(--ink); padding-left: 0; padding-top: 22px; }
+}
+@media (max-width: 760px) {
+  .wrap { width: min(100% - 32px, 1180px); }
+  .nav { gap: 12px; }
+  .brand-tag, .nav-links { display: none; }
+  .lang-switch { margin-left: auto; }
+  .hero { padding: 40px 0 24px; }
+  .section { padding: 44px 0; }
+  .cards, .duo, .uses, .steps, .band { grid-template-columns: 1fr; }
+  .card { min-height: 0; }
+  .band { padding: 26px 22px; gap: 22px; }
+  .download { padding: 25px 21px; }
+  .hero-shot { box-shadow: 6px 6px 0 var(--ink); }
+  .btn { width: 100%; }
+  .btn.small { width: auto; }
+  .cta-row { align-items: stretch; }
+  .cta-row .btn { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .btn { transition: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="topline" aria-hidden="true">
+  <div class="wrap">
+    <span data-en="Local image redaction &mdash; Windows x64" data-zh="本地离线图片打码 &mdash; Windows x64">Local image redaction &mdash; Windows x64</span>
+    <span class="hot" data-en="No upload. No account. No telemetry." data-zh="不上传，不登录，无遥测。">No upload. No account. No telemetry.</span>
+  </div>
+</div>
+
+<header class="site-header">
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="DECOUPLE home">
+      <img src="icon.png" alt="" width="38" height="38">
+      <span class="brand-word">DECOUPLE</span>
+      <span class="brand-tag">LOCAL / 01</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#features" data-en="Features" data-zh="功能">Features</a>
+      <a href="#local" data-en="Local" data-zh="本地">Local</a>
+      <a href="#how" data-en="How it works" data-zh="使用">How it works</a>
+      <a href="#download" data-en="Download" data-zh="下载">Download</a>
+      <a href="https://github.com/clabbt/DECOUPLE" data-en="GitHub" data-zh="GitHub">GitHub</a>
+    </nav>
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button type="button" data-lang-btn="en" aria-pressed="true">EN</button>
+      <button type="button" data-lang-btn="zh" aria-pressed="false">中文</button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow" data-en="Image redaction for people and AI" data-zh="给人和 AI 都多留一段距离的图片打码">Image redaction for people and AI</p>
+      <h1 data-en="Make the hidden parts <em>harder to recover.</em>" data-zh="让打码后的内容，<em>难以从图片反推。</em>">Make the hidden parts <em>harder to recover.</em></h1>
+      <p class="lead" data-en="DECOUPLE is a small, local Windows app for redacting images. Box out what you do not want seen, apply a cover, smart mosaic, or reinforced interference, and export a clean new image &mdash; entirely offline." data-zh="DECOUPLE 是一个本地离线的 Windows 图片打码工具。框出不想被看到的地方，加上遮挡、智能马赛克或强化干扰，再导出一张干净的新图。当普通马赛克不够让你放心时，它多给你一层干扰。">DECOUPLE is a small, local Windows app for redacting images. Box out what you do not want seen, apply a cover, smart mosaic, or reinforced interference, and export a clean new image &mdash; entirely offline.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://github.com/clabbt/DECOUPLE/releases/latest" data-en="Download for Windows &darr;" data-zh="下载 Windows 版 &darr;">Download for Windows &darr;</a>
+        <a class="btn ghost" href="https://github.com/clabbt/DECOUPLE" data-en="View source on GitHub" data-zh="在 GitHub 查看源码">View source on GitHub</a>
+      </div>
+      <p class="meta-line" data-en="Free &amp; open source (MIT) &nbsp;&middot;&nbsp; Portable &nbsp;&middot;&nbsp; Windows x64 &nbsp;&middot;&nbsp; Offline by design" data-zh="免费开源（MIT）&nbsp;&middot;&nbsp; 便携免安装&nbsp;&middot;&nbsp; Windows x64&nbsp;&middot;&nbsp; 默认离线">Free &amp; open source (MIT) &nbsp;&middot;&nbsp; Portable &nbsp;&middot;&nbsp; Windows x64 &nbsp;&middot;&nbsp; Offline by design</p>
+      <figure class="hero-shot">
+        <img src="screenshot.png" width="1440" height="1000" alt="DECOUPLE desktop interface showing a selected region on a document, cover and smart mosaic options, and interference controls.">
+        <figcaption>
+          <span data-en="The whole tool. Nothing hidden in a cloud." data-zh="整个工具都在这，不藏在云端。">The whole tool. Nothing hidden in a cloud.</span>
+          <span data-en="PNG / JPEG / WebP &amp;middot; Windows x64" data-zh="PNG / JPEG / WebP &amp;middot; Windows x64">PNG / JPEG / WebP</span>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="kicker" data-en="01 / What it does" data-zh="01 / 它能做什么">01 / What it does</p>
+          <h2 data-en="Three layers. Your call." data-zh="三层处理，按需叠加。">Three layers. Your call.</h2>
+        </div>
+        <span class="index-tag" data-en="COVER / MOSAIC / INTERFERENCE" data-zh="遮挡 / 马赛克 / 强化干扰">COVER / MOSAIC / INTERFERENCE</span>
+      </div>
+      <div class="cards">
+        <article class="card">
+          <span class="card-no">01</span>
+          <h3 data-en="Cover" data-zh="遮挡">Cover</h3>
+          <p data-en="A solid block over the selected area. Nothing shows through." data-zh="在选区内直接遮挡，不显示原内容。">A solid block over the selected area. Nothing shows through.</p>
+          <span class="tag" data-en="Hard stop" data-zh="直接盖住">Hard stop</span>
+        </article>
+        <article class="card">
+          <span class="card-no">02</span>
+          <h3 data-en="Smart mosaic" data-zh="智能马赛克">Smart mosaic</h3>
+          <p data-en="Color blocks, characters, or textures. Pick what fits the image instead of a generic grid." data-zh="色块、字符或纹理三种风格，按画面选择，而不是只会一种格子。">Color blocks, characters, or textures. Pick what fits the image instead of a generic grid.</p>
+          <span class="tag" data-en="Three styles" data-zh="三种风格">Three styles</span>
+        </article>
+        <article class="card">
+          <span class="card-no">03</span>
+          <h3 data-en="Reinforced interference" data-zh="强化干扰">Reinforced interference</h3>
+          <p data-en="A layer of noise and blur over a selection or the full frame, with adjustable opacity. Use it alone or on top." data-zh="在选区或全画面叠一层噪声与模糊，透明度可调；可单独使用，也可叠加。">A layer of noise and blur over a selection or the full frame, with adjustable opacity. Use it alone or on top.</p>
+          <span class="tag" data-en="Selective or full-frame" data-zh="选区或全画面">Selective or full-frame</span>
+        </article>
+        <article class="card">
+          <span class="card-no">04</span>
+          <h3 data-en="Clean local export" data-zh="本地导出与清洗">Clean local export</h3>
+          <p data-en="Save PNG, JPEG, or WebP. Before writing, the image is re-encoded and EXIF, GPS, XMP, comments, and thumbnails are stripped." data-zh="导出 PNG / JPEG / WebP；写盘前重新编码整张图，清掉 EXIF、GPS、XMP、注释、缩略图等附加信息。">Save PNG, JPEG, or WebP. Before writing, the image is re-encoded and EXIF, GPS, XMP, comments, and thumbnails are stripped.</p>
+          <span class="tag" data-en="Metadata stripped" data-zh="清掉附加信息">Metadata stripped</span>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="gallery">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="kicker" data-en="02 / See it" data-zh="02 / 看效果">02 / See it</p>
+          <h2 data-en="Whole frame, or just the part that matters." data-zh="全画面，或者只处理要紧的那一块。">Whole frame, or just the part that matters.</h2>
+        </div>
+        <p class="section-note" data-en="Interference can run without a selection, straight over the entire image. Or draw boxes and layer it on top of redaction." data-zh="强化干扰可以不框选，直接作用于全画面；也可以框出区域，再叠加在打码之上。">Interference can run without a selection, straight over the entire image. Or draw boxes and layer it on top of redaction.</p>
+      </div>
+      <div class="duo">
+        <figure class="shot-card">
+          <img src="interference-ui.png" width="1440" height="1000" loading="lazy" alt="DECOUPLE full-frame interference workflow, showing disabled base redaction modes and interference controls.">
+          <figcaption data-en="Full-frame interference selected &mdash; no box required" data-zh="选中全画面强化干扰 &mdash; 无需框选">Full-frame interference selected &mdash; no box required</figcaption>
+        </figure>
+        <figure class="shot-card">
+          <img src="interference-full.png" width="1440" height="1000" loading="lazy" alt="An exported document image after full-frame reinforced interference has been applied.">
+          <figcaption data-en="Exported result &mdash; interference across the whole image" data-zh="导出效果 &mdash; 干扰覆盖整张图">Exported result &mdash; interference across the whole image</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="local">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="kicker" data-en="03 / Why local" data-zh="03 / 为什么本地">03 / Why local</p>
+          <h2 data-en="Your image never leaves your PC." data-zh="图片不离开你的电脑。">Your image never leaves your PC.</h2>
+        </div>
+      </div>
+      <div class="band">
+        <div>
+          <div class="num">0</div>
+          <h3 data-en="Uploads" data-zh="上传">Uploads</h3>
+          <p data-en="Images are opened, processed, and saved on your machine. There is no server step." data-zh="打开、处理、保存都在本机完成，没有服务器环节。">Images are opened, processed, and saved on your machine. There is no server step.</p>
+        </div>
+        <div>
+          <div class="num">0</div>
+          <h3 data-en="Accounts" data-zh="账号">Accounts</h3>
+          <p data-en="Double-click the portable exe and start working. No sign-up, no login, no trial timer." data-zh="双击便携版 exe 就能用，不用注册、登录，也没有试用倒计时。">Double-click the portable exe and start working. No sign-up, no login, no trial timer.</p>
+        </div>
+        <div>
+          <div class="num">0</div>
+          <h3 data-en="Telemetry" data-zh="遥测">Telemetry</h3>
+          <p data-en="No CDNs, no update checks, no usage tracking. Original files are opened read-only and never modified." data-zh="不加载 CDN，不检查更新，不收集使用数据；原文件只读，不会被改动。">No CDNs, no update checks, no usage tracking. Original files are opened read-only and never modified.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="uses">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="kicker" data-en="04 / When to reach for it" data-zh="04 / 什么时候用">04 / When to reach for it</p>
+          <h2 data-en="Before you hit send." data-zh="在发出去之前。">Before you hit send.</h2>
+        </div>
+      </div>
+      <div class="uses">
+        <div class="use">
+          <span class="use-mark">+</span>
+          <div>
+            <h3 data-en="Screenshots &amp; forms" data-zh="截图与表单">Screenshots &amp; forms</h3>
+            <p data-en="Hide names, ID numbers, phone numbers, addresses, and signatures before posting or sending." data-zh="发布或发送前，遮住姓名、证件号、手机号、地址、签名等信息。">Hide names, ID numbers, phone numbers, addresses, and signatures before posting or sending.</p>
+          </div>
+        </div>
+        <div class="use">
+          <span class="use-mark">+</span>
+          <div>
+            <h3 data-en="Chats, tickets &amp; dashboards" data-zh="聊天记录、工单与后台截图">Chats, tickets &amp; dashboards</h3>
+            <p data-en="Share a slice of your screen without leaking the parts that were never meant to travel." data-zh="分享屏幕里的片段时，把不该外传的部分留在画外。">Share a slice of your screen without leaking the parts that were never meant to travel.</p>
+          </div>
+        </div>
+        <div class="use">
+          <span class="use-mark">+</span>
+          <div>
+            <h3 data-en="Receipts, invoices &amp; documents" data-zh="票据、单据与文档">Receipts, invoices &amp; documents</h3>
+            <p data-en="Cover account details, amounts, barcodes, or personal data before handing an image over." data-zh="交出图片前，盖住账号、金额、条码或个人资料。">Cover account details, amounts, barcodes, or personal data before handing an image over.</p>
+          </div>
+        </div>
+        <div class="use">
+          <span class="use-mark">+</span>
+          <div>
+            <h3 data-en="Sharing with people &mdash; or with AI" data-zh="发给人，也发给 AI">Sharing with people &mdash; or with AI</h3>
+            <p data-en="Add interference so it is harder to reconstruct hidden content from the pixels that remain." data-zh="多加一层干扰，让从残余像素反推打码内容的难度更高。">Add interference so it is harder to reconstruct hidden content from the pixels that remain.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="kicker" data-en="05 / How it works" data-zh="05 / 怎么用">05 / How it works</p>
+          <h2 data-en="Five steps, one window." data-zh="五步，一个窗口。">Five steps, one window.</h2>
+        </div>
+      </div>
+      <div class="steps">
+        <div class="step">
+          <h3 data-en="Choose an image" data-zh="选图">Choose an image</h3>
+          <p data-en="Open a file or try the built-in sample image." data-zh="打开本地图片，或使用内置示例图。">Open a file or try the built-in sample image.</p>
+        </div>
+        <div class="step">
+          <h3 data-en="Draw boxes" data-zh="框选">Draw boxes</h3>
+          <p data-en="Select one or several regions to protect." data-zh="框出要保护的区域，可以框多个。">Select one or several regions to protect.</p>
+        </div>
+        <div class="step">
+          <h3 data-en="Pick a method" data-zh="选方式">Pick a method</h3>
+          <p data-en="Cover, smart mosaic, or reinforced interference." data-zh="遮挡、智能马赛克或强化干扰。">Cover, smart mosaic, or reinforced interference.</p>
+        </div>
+        <div class="step">
+          <h3 data-en="Process" data-zh="开始打码">Process</h3>
+          <p data-en="Run it, confirm once, cancel any time if needed." data-zh="点开始并确认一次；处理中可取消。">Run it, confirm once, cancel any time if needed.</p>
+        </div>
+        <div class="step">
+          <h3 data-en="Save a clean copy" data-zh="保存新图">Save a clean copy</h3>
+          <p data-en="Choose PNG, JPEG, or WebP and pick where it goes." data-zh="选择 PNG / JPEG / WebP 和保存位置。">Choose PNG, JPEG, or WebP and pick where it goes.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="download">
+    <div class="wrap">
+      <div class="download">
+        <div>
+          <p class="kicker" data-en="06 / Get it" data-zh="06 / 下载">06 / Get it</p>
+          <h2 data-en="Try it on your next screenshot." data-zh="下一张截图，就用它处理。">Try it on your next screenshot.</h2>
+          <p class="copy" data-en="Portable Windows build. No installer, no registry entries, no services. The single-file exe extracts to a temporary cache on first run; later launches are faster." data-zh="Windows 便携版：不用安装，不写注册表，也不装服务。单文件 exe 首次运行会自解压到临时缓存，之后启动更快。">Portable Windows build. No installer, no registry entries, no services. The single-file exe extracts to a temporary cache on first run; later launches are faster.</p>
+          <div class="cta-row">
+            <a class="btn primary" href="https://github.com/clabbt/DECOUPLE/releases/latest" data-en="Download latest release &darr;" data-zh="下载最新版本 &darr;">Download latest release &darr;</a>
+            <a class="btn ghost" href="https://github.com/clabbt/DECOUPLE" data-en="&#9733; Star on GitHub" data-zh="&#9733; 在 GitHub 点个 Star">&#9733; Star on GitHub</a>
+          </div>
+          <div class="link-row">
+            <a href="https://github.com/clabbt/DECOUPLE/releases/latest" data-en="Portable .exe &amp; .zip downloads" data-zh="便携版 exe 与 zip 下载">Portable .exe &amp; .zip downloads</a>
+            <a href="https://github.com/clabbt/DECOUPLE#readme" data-en="README" data-zh="使用说明">README</a>
+            <a href="https://github.com/clabbt/DECOUPLE/blob/main/LICENSE" data-en="MIT License" data-zh="MIT 许可">MIT License</a>
+          </div>
+        </div>
+        <aside class="download-side">
+          <h3 data-en="Before you download" data-zh="下载前先说明白">Before you download</h3>
+          <ul>
+            <li data-en="Windows x64 only. The build is not code-signed, so SmartScreen may show a warning." data-zh="仅支持 Windows x64；未做代码签名，Windows 可能弹出 SmartScreen 提示。">Windows x64 only. The build is not code-signed, so SmartScreen may show a warning.</li>
+            <li data-en="The portable exe caches its unpacked app under the system temp directory (%TEMP%). Delete the exe and that cache to clean up." data-zh="便携版会把解包文件缓存在系统临时目录（%TEMP%）；删掉 exe 和对应缓存即可清理。">The portable exe caches its unpacked app under the system temp directory (%TEMP%). Delete the exe and that cache to clean up.</li>
+            <li data-en="Free and open source under MIT. Source, releases, and checksums live on GitHub." data-zh="MIT 许可免费开源；源码、发布包和校验值都在 GitHub。">Free and open source under MIT. Source, releases, and checksums live on GitHub.</li>
+          </ul>
+        </aside>
+      </div>
+      <div class="boundaries">
+        <h3 data-en="Honest limits" data-zh="边界说明">Honest limits</h3>
+        <ul>
+          <li data-en="Not an encryption tool: anyone who has the original image can still see its contents." data-zh="不是加密工具：拿到原图的人仍然能看到内容。">Not an encryption tool: anyone who has the original image can still see its contents.</li>
+          <li data-en="Except for full-frame interference, every method needs a box drawn around what you want to protect. Anything outside the selection stays as it was." data-zh="除全画面干扰外，其他方式都要先框出要保护的区域；漏框的内容不在保护范围内。">Except for full-frame interference, every method needs a box drawn around what you want to protect. Anything outside the selection stays as it was.</li>
+          <li data-en="It does not account for outside context or what a person or model might infer from background details. It does not guarantee effectiveness against every model or human interpretation." data-zh="不管图片之外的上下文与语义推断，也不保证对所有模型和人工判读都有效；背景足以认出人时，请扩大框选或别发。">It does not account for outside context or what a person or model might infer from background details. It does not guarantee effectiveness against every model or human interpretation.</li>
+          <li data-en="JPEG and WebP are lossy and change the whole image. Export PNG if pixels outside the selection must stay unchanged." data-zh="JPEG / WebP 是有损格式，会改变整张图；需要框外像素不变就导出 PNG。">JPEG and WebP are lossy and change the whole image. Export PNG if pixels outside the selection must stay unchanged.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div>
+      <div class="footer-brand">DECOUPLE</div>
+      <p class="footer-note" data-en="Local, offline image redaction for Windows. Built to keep things simple and local. &copy; DECOUPLE contributors &middot; MIT License." data-zh="本地离线的 Windows 图片打码工具。保持简单，保持本地。&copy; DECOUPLE contributors &middot; MIT 许可。">Local, offline image redaction for Windows. Built to keep things simple and local. &copy; DECOUPLE contributors &middot; MIT License.</p>
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/clabbt/DECOUPLE" data-en="GitHub" data-zh="GitHub">GitHub</a>
+      <a href="https://github.com/clabbt/DECOUPLE/releases" data-en="Releases" data-zh="发布版本">Releases</a>
+      <a href="https://github.com/clabbt/DECOUPLE/blob/main/README.md" data-en="中文说明" data-zh="中文说明">中文说明</a>
+      <a href="https://github.com/clabbt/DECOUPLE/blob/main/README.en.md" data-en="English README" data-zh="English README">English README</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('[data-en][data-zh]'));
+  var btns = Array.prototype.slice.call(document.querySelectorAll('[data-lang-btn]'));
+  var titles = {
+    en: 'DECOUPLE — Local image redaction for Windows',
+    zh: 'DECOUPLE — 本地离线的图片打码工具'
+  };
+  function setLang(lang, save) {
+    lang = lang === 'zh' ? 'zh' : 'en';
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].innerHTML = nodes[i].getAttribute('data-' + lang);
+    }
+    for (var j = 0; j < btns.length; j++) {
+      btns[j].setAttribute('aria-pressed', btns[j].getAttribute('data-lang-btn') === lang ? 'true' : 'false');
+    }
+    document.title = titles[lang];
+    if (save) {
+      try { localStorage.setItem('decouple-lang', lang); } catch (e) {}
+    }
+  }
+  var query = '';
+  try { query = new URLSearchParams(window.location.search).get('lang') || ''; } catch (e) {}
+  var saved = null;
+  try { saved = localStorage.getItem('decouple-lang'); } catch (e) {}
+  var initial = (query === 'zh' || query === 'en') ? query : (saved || ((navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'));
+  setLang(initial, false);
+  for (var k = 0; k < btns.length; k++) {
+    btns[k].addEventListener('click', function () {
+      setLang(this.getAttribute('data-lang-btn'), true);
+    });
+  }
+})();
+</script>
+</body>
+</html>

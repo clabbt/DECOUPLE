@@ -5,6 +5,7 @@
 # DECOUPLE
 
 [![Download for Windows](https://img.shields.io/badge/download-Windows%20x64-blue)](https://github.com/clabbt/DECOUPLE/releases/latest)
+[![Website](https://img.shields.io/badge/website-clabbt.github.io%2FDECOUPLE-e6392e)](https://clabbt.github.io/DECOUPLE/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![Offline](https://img.shields.io/badge/network-offline-brightgreen)](#boundaries)
 [![GitHub stars](https://img.shields.io/github/stars/clabbt/DECOUPLE?style=flat&logo=github&label=stars)](https://github.com/clabbt/DECOUPLE/stargazers)
@@ -29,9 +30,15 @@ A portable Windows app: unzip it or double-click the executable, and it is ready
 | --- | --- |
 | ![Reinforced interference](docs/interference-ui.png) | ![Full-image interference](docs/interference-full.png) |
 
+## What people use it for
+
+- Sharing screenshots, forms, receipts, or documents without exposing names, ID numbers, phone numbers, addresses, or signatures.
+- Redacting chat logs, dashboards, or ticket snippets before passing them on.
+- Adding reinforced interference when a plain mosaic does not feel like enough, making it harder for people or AI to infer the hidden content from the image itself.
+
 ## Download and run
 
-Download the Windows x64 version from Releases:
+From [Releases](https://github.com/clabbt/DECOUPLE/releases/latest), download the Windows x64 build &mdash; or open the [website](https://clabbt.github.io/DECOUPLE/) for an overview and download links:
 
 - Single-file exe: double-click to run. On first launch it extracts to a temporary directory; later launches are faster.
 - Zip: unzip it and run `DECOUPLE.exe`.
